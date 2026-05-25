@@ -663,7 +663,7 @@ static string PostgresColumnReadType(TableCatalogEntry &table, const ColumnDefin
 }
 
 void PostgresSQLWriter::AddTableNames(TableCatalogEntry &table) {
-	AddCatalogName(table.ParentSchema().name.GetIdentifierName());
+	AddCatalogName(table.ParentSchemaName().GetIdentifierName());
 	AddCatalogName(table.name.GetIdentifierName());
 	auto &pg_table = table.Cast<PostgresTableEntry>();
 	for (auto &column : table.GetColumns().Logical()) {
@@ -2503,7 +2503,7 @@ string PostgresSQLWriter::WriteTableRef(const TableRef &ref, bool lateral) {
 		} else {
 			auto table = LookupTable(base);
 			if (table) {
-				result = PostgresUtils::WriteIdentifier(table->ParentSchema().name.GetIdentifierName()) + "." +
+				result = PostgresUtils::WriteIdentifier(table->ParentSchemaName().GetIdentifierName()) + "." +
 				         PostgresUtils::WriteIdentifier(table->name.GetIdentifierName());
 			} else {
 				if (!base.GetQualifiedName().Schema().empty()) {
@@ -3221,7 +3221,7 @@ string PostgresSQLWriter::WriteInsertNode(const InsertQueryNode &node) {
 		}
 	}
 	string result = WriteCTEMap(node.cte_map);
-	result += "INSERT INTO " + PostgresUtils::WriteIdentifier(table.ParentSchema().name.GetIdentifierName()) + "." +
+	result += "INSERT INTO " + PostgresUtils::WriteIdentifier(table.ParentSchemaName().GetIdentifierName()) + "." +
 	          PostgresUtils::WriteIdentifier(table.name.GetIdentifierName());
 	if (node.table_ref && !node.table_ref->alias.empty()) {
 		result += " AS " + WriteIdentifier(node.table_ref->alias);
@@ -3443,7 +3443,7 @@ string PostgresSQLWriter::WriteOnConflict(const OnConflictInfo &info, TableCatal
 	}
 	// DO UPDATE - the SET expressions can reference the target table and the excluded values
 	auto target_ref = make_uniq<BaseTableRef>();
-	target_ref->SetQualifiedName(QualifiedName(Identifier(), table.ParentSchema().name, table.name));
+	target_ref->SetQualifiedName(QualifiedName(Identifier(), table.ParentSchemaName(), table.name));
 	auto excluded_ref = target_ref->Copy();
 	excluded_ref->alias = Identifier("excluded");
 	unique_ptr<TableRef> excluded_table = std::move(excluded_ref);
@@ -3768,7 +3768,7 @@ void PostgresSQLWriter::WriteCreateView(CreateViewInfo &info, PostgresWriterResu
 pair<string, string> PostgresSQLWriter::ResolveEntryName(const QualifiedName &name) {
 	auto table = LookupTable(name);
 	if (table) {
-		return make_pair(table->ParentSchema().name.GetIdentifierName(), table->name.GetIdentifierName());
+		return make_pair(table->ParentSchemaName().GetIdentifierName(), table->name.GetIdentifierName());
 	}
 	Identifier schema_name = name.Schema();
 	if (schema_name.empty()) {

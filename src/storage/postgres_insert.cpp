@@ -85,7 +85,7 @@ struct PostgresInsertColumns {
 static void InsertDefaultRows(ClientContext &context, PostgresConnection &connection, PostgresTableEntry &table,
                               idx_t count) {
 	string query = "INSERT INTO ";
-	query += PostgresUtils::WriteIdentifier(table.schema.name.GetIdentifierName());
+	query += PostgresUtils::WriteIdentifier(table.ParentSchemaName().GetIdentifierName());
 	query += ".";
 	query += PostgresUtils::WriteIdentifier(table.name.GetIdentifierName());
 	query += " SELECT FROM generate_series(1, " + to_string(count) + ")";
@@ -165,7 +165,7 @@ static string GetBaseInsertQuery(const PostgresTableEntry &table, const Postgres
 	}
 	string query;
 	query += "INSERT INTO ";
-	query += PostgresUtils::WriteIdentifier(table.schema.name.GetIdentifierName());
+	query += PostgresUtils::WriteIdentifier(table.ParentSchemaName().GetIdentifierName());
 	query += ".";
 	query += PostgresUtils::WriteIdentifier(table.name.GetIdentifierName());
 	query += " ";
@@ -252,8 +252,8 @@ SinkResultType PostgresInsert::SinkCopy(ClientContext &context, DataChunk &chunk
 		}
 		if (!gstate.copy_is_active) {
 			connection.BeginCopyTo(context, gstate.copy_state, gstate.format,
-			                       gstate.table.schema.name.GetIdentifierName(), gstate.table.name.GetIdentifierName(),
-			                       column_names);
+			                       gstate.table.ParentSchemaName().GetIdentifierName(),
+			                       gstate.table.name.GetIdentifierName(), column_names);
 			gstate.copy_is_active = true;
 			gstate.copy_uses_default = uses_default;
 			// the varchar chunk is initialized for the columns of the COPY

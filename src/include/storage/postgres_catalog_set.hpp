@@ -34,6 +34,7 @@ public:
 	void ClearEntries();
 	//! Remove an entry from the cache (without dropping it) - it is reloaded when it is looked up the next time
 	void InvalidateEntry(const string &name);
+	void MarkUnloaded();
 	virtual bool SupportReload() const {
 		return false;
 	}
@@ -42,11 +43,6 @@ public:
 
 protected:
 	virtual void LoadEntries(ClientContext &context, PostgresTransaction &transaction) = 0;
-	//! Whether or not the catalog set contains dependencies to itself that have
-	//! to be resolved WHILE loading
-	virtual bool HasInternalDependencies() const {
-		return false;
-	}
 	//! Empty (default) means staleness is never checked once loaded
 	virtual string GetStalenessQuery(ClientContext &context) const {
 		return string();

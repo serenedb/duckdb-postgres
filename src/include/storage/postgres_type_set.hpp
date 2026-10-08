@@ -27,23 +27,23 @@ public:
 	optional_ptr<CatalogEntry> CreateType(ClientContext &context, PostgresTransaction &transaction,
 	                                      CreateTypeInfo &info);
 
-	static string GetInitializeEnumsQuery(PostgresVersion version, const vector<string> &schemas);
-	static string GetInitializeCompositesQuery(const vector<string> &schemas);
+	static string GetInitializeEnumsQuery(PostgresVersion version, const vector<string> &schemas,
+	                                      const string &type_name = string());
+	static string GetInitializeCompositesQuery(const vector<string> &schemas, const string &type_name = string());
+
+	optional_ptr<CatalogEntry> ReloadEntry(ClientContext &context, PostgresTransaction &transaction,
+	                                       const string &type_name) override;
 
 protected:
-	bool HasInternalDependencies() const override {
-		// composite types can refer to other types
+	void LoadEntries(ClientContext &context, PostgresTransaction &transaction) override;
+	bool SupportReload() const override {
 		return true;
 	}
-	void LoadEntries(ClientContext &context, PostgresTransaction &transaction) override;
 
-	void CreateEnum(PostgresTransaction &transaction, PostgresResult &result, idx_t start_row, idx_t end_row);
-	void CreateCompositeType(ClientContext &context, PostgresTransaction &transaction, PostgresResult &result,
-	                         idx_t start_row, idx_t end_row);
-
-	void InitializeEnums(PostgresTransaction &transaction, PostgresResultSlice &enums);
-	void InitializeCompositeTypes(ClientContext &context, PostgresTransaction &transaction,
-	                              PostgresResultSlice &composite_types);
+	optional_ptr<CatalogEntry> CreateEnum(PostgresTransaction &transaction, PostgresResult &result, idx_t start_row,
+	                                      idx_t end_row);
+	optional_ptr<CatalogEntry> CreateCompositeType(ClientContext &context, PostgresTransaction &transaction,
+	                                               PostgresResult &result, idx_t start_row, idx_t end_row);
 
 protected:
 	unique_ptr<PostgresResultSlice> enum_result;

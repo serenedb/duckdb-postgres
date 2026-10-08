@@ -22,13 +22,21 @@ public:
 	PostgresIndexSet(PostgresSchemaEntry &schema, unique_ptr<PostgresResultSlice> index_result = nullptr);
 
 public:
-	static string GetInitializeQuery(const vector<string> &schemas);
+	static string GetInitializeQuery(const vector<string> &schemas, const string &index_name = string());
 
 	optional_ptr<CatalogEntry> CreateIndex(ClientContext &context, PostgresTransaction &transaction,
 	                                       CreateIndexInfo &info, TableCatalogEntry &table);
 
+	optional_ptr<CatalogEntry> ReloadEntry(ClientContext &context, PostgresTransaction &transaction,
+	                                       const string &index_name) override;
+
 protected:
 	void LoadEntries(ClientContext &context, PostgresTransaction &transaction) override;
+	bool SupportReload() const override {
+		return true;
+	}
+
+	optional_ptr<CatalogEntry> CreateIndexEntry(PostgresTransaction &transaction, PostgresResult &result, idx_t row);
 
 protected:
 	unique_ptr<PostgresResultSlice> index_result;

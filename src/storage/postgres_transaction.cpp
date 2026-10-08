@@ -41,7 +41,14 @@ void PostgresTransaction::Commit(ClientContext &context) {
 void PostgresTransaction::Rollback(ClientContext &context) {
 	if (transaction_state == PostgresTransactionState::TRANSACTION_STARTED) {
 		transaction_state = PostgresTransactionState::TRANSACTION_FINISHED;
-		GetConnectionRaw().Execute(context, "ROLLBACK");
+		auto &con = GetConnectionRaw();
+		try {
+			con.Execute(context, "ROLLBACK");
+		} catch (const std::exception &) {
+			if (PQstatus(con.GetConn()) == CONNECTION_OK) {
+				throw;
+			}
+		}
 	}
 	lock_guard<mutex> l(pending_signatures_lock);
 	pending_signatures.clear();
@@ -86,9 +93,9 @@ PostgresConnection &PostgresTransaction::GetConnection(ClientContext &context) {
 	auto &con = GetConnectionRaw();
 	lock_guard<mutex> guard(transaction_state_lock);
 	if (transaction_state == PostgresTransactionState::TRANSACTION_NOT_YET_STARTED) {
-		transaction_state = PostgresTransactionState::TRANSACTION_STARTED;
 		string query = GetBeginTransactionQuery();
 		con.Execute(context, query);
+		transaction_state = PostgresTransactionState::TRANSACTION_STARTED;
 	}
 	return con;
 }

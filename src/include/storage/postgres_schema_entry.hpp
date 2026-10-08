@@ -54,6 +54,8 @@ public:
 	//! Remove all tables from the cache
 	void InvalidateTables();
 
+	void MarkChildrenUnloaded();
+
 private:
 	void AlterTable(PostgresTransaction &transaction, RenameTableInfo &info);
 	void AlterTable(PostgresTransaction &transaction, RenameColumnInfo &info);

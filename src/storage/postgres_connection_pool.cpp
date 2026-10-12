@@ -8,6 +8,7 @@
 #include "duckdb/function/table_function.hpp"
 
 #include "dbconnector/functions/configure_pool.hpp"
+#include "dbconnector/storage/acquire_mode.hpp"
 
 #include "storage/postgres_catalog.hpp"
 
@@ -56,7 +57,7 @@ dbconnector::pool::ConnectionPoolConfig PostgresConnectionPool::CreateConfig(Cli
 	{
 		Value mode_val;
 		if (ctx.TryGetCurrentSetting("pg_pool_acquire_mode", mode_val)) {
-			config.acquire_mode = dbconnector::pool::AcquireModeHelpers::FromString(mode_val.ToString());
+			config.acquire_mode = dbconnector::storage::ParseAcquireMode(mode_val.ToString());
 		}
 	}
 	{
@@ -116,7 +117,7 @@ bool PostgresConnectionPool::PoolEnabled() {
 }
 
 void PostgresConnectionPool::ValidatePoolAcquireMode(ClientContext &context, SetScope scope, Value &parameter) {
-	dbconnector::pool::AcquireMode mode = dbconnector::pool::AcquireModeHelpers::FromString(parameter.ToString());
+	dbconnector::pool::AcquireMode mode = dbconnector::storage::ParseAcquireMode(parameter.ToString());
 	if (mode != dbconnector::pool::AcquireMode::FORCE) {
 		Value pool_size_val;
 		if (context.TryGetCurrentSetting("pg_pool_max_connections", pool_size_val)) {

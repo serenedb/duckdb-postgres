@@ -1,0 +1,15 @@
+# name: test/sql/connection_pool/connection_pool_acquire_mode.test
+# description: Test that an unknown pool acquire mode is an invalid-input error
+# group: [connection_pool]
+
+require postgres_scanner
+
+statement error
+SET pg_pool_acquire_mode = 'bogus'
+----
+Invalid Input Error: Invalid acquire mode 'bogus': expected 'force', 'wait' or 'try'
+
+statement error
+FROM postgres_configure_pool(catalog_name='s', acquire_mode='bogus')
+----
+Invalid Input Error: Invalid acquire mode 'bogus': expected 'force', 'wait' or 'try'

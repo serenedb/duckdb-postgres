@@ -304,14 +304,13 @@ static unique_ptr<FunctionData> PGQueryBind(ClientContext &context, TableFunctio
 	// prepare execution of the query to figure out the result types and names
 	unique_ptr<PostgresPreparedStatement> prepared;
 	PGresult *describe_prepared = nullptr;
+	auto start = std::chrono::steady_clock::now();
 	if (ReadsWithBinaryCopy(context, catalog, query_mode, param_values)) {
 		// COPY does not execute the statement, so it is only needed for the description: use the unnamed statement,
 		// which needs no Close, and send Parse and Describe together
-		if (PostgresConnection::DebugPrintQueries()) {
-			Printer::Print("PREPARE <unnamed>: " + sql + "\n");
-		}
 		PGresult *prepared_res_ptr;
 		if (PrepareAndDescribeUnnamed(conn, sql, prepared_res_ptr, describe_prepared)) {
+			PostgresConnection::LogQuery(context, sql, start);
 			PostgresResult describe_owner(describe_prepared);
 			prepared = make_uniq<PostgresPreparedStatement>(conn, pool_connection_id, string(), sql, prepared_res_ptr);
 			describe_owner.res = nullptr;
@@ -319,10 +318,8 @@ static unique_ptr<FunctionData> PGQueryBind(ClientContext &context, TableFunctio
 	}
 	if (!prepared) {
 		string stmt_name = PostgresPreparedStatement::GenerateName();
-		if (PostgresConnection::DebugPrintQueries()) {
-			Printer::Print("PREPARE " + stmt_name + ": " + sql + "\n");
-		}
 		PGresult *prepared_res_ptr = PQprepare(conn, stmt_name.c_str(), sql.c_str(), 0, nullptr);
+		PostgresConnection::LogQuery(context, sql, start);
 		prepared = make_uniq<PostgresPreparedStatement>(conn, pool_connection_id, stmt_name, sql, prepared_res_ptr);
 		// use describe_prepared
 		describe_prepared = PQdescribePrepared(conn, prepared->GetName().c_str());

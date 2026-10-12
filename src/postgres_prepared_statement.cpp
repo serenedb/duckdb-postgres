@@ -12,7 +12,7 @@ PostgresPreparedStatement::PostgresPreparedStatement(PGconn *conn, uint64_t pool
 	if (!prepare_result.res) {
 		const char *error = conn ? PQerrorMessage(conn) : "";
 		// the query is not part of the message - it can contain the values of filters and parameters,
-		// pg_debug_show_queries shows it
+		// the PostgresQueryLog shows it
 		throw BinderException("Failed to prepare query (no result returned): %s", error);
 	}
 	if (PQresultStatus(prepare_result.res) != PGRES_COMMAND_OK) {

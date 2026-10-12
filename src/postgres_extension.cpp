@@ -101,10 +101,6 @@ static void DisablePool(ClientContext &context, SetScope scope, Value &parameter
 	SetPostgresConnectionLimit(context, scope, zero);
 }
 
-static void SetPostgresDebugQueryPrint(ClientContext &context, SetScope scope, Value &parameter) {
-	PostgresConnection::DebugSetPrintQueries(BooleanValue::Get(parameter));
-}
-
 void SetPostgresNullByteReplacement(ClientContext &context, SetScope scope, Value &parameter) {
 	if (parameter.IsNull()) {
 		return;
@@ -114,6 +110,16 @@ void SetPostgresNullByteReplacement(ClientContext &context, SetScope scope, Valu
 			throw BinderException("NULL byte replacement string cannot contain NULL values");
 		}
 	}
+}
+
+static void SetPostgresStalenessQuery(ClientContext &context, SetScope scope, Value &parameter) {
+	if (!parameter.IsNull()) {
+		const auto &query = StringValue::Get(parameter);
+		if (!query.empty() && query.find("${SCHEMA}") == string::npos) {
+			throw InvalidInputException("pg_staleness_query must contain a ${SCHEMA} placeholder");
+		}
+	}
+	PostgresClearCacheFunction::ClearCacheOnSetting(context, scope, parameter);
 }
 
 static std::string CreatePoolNote(const std::string &option) {
@@ -208,8 +214,6 @@ static void LoadInternal(ExtensionLoader &loader) {
 	config.AddExtensionOption("pg_null_byte_replacement",
 	                          "When writing NULL bytes to Postgres, replace them with the given character",
 	                          LogicalType::VARCHAR, Value(), SetPostgresNullByteReplacement);
-	config.AddExtensionOption("pg_debug_show_queries", "DEBUG SETTING: print all queries sent to Postgres to stdout",
-	                          LogicalType::BOOLEAN, Value::BOOLEAN(false), SetPostgresDebugQueryPrint);
 	config.AddExtensionOption("pg_oauth_token",
 	                          "OAuth bearer token for PostgreSQL OAUTHBEARER authentication. "
 	                          "Takes priority over the PGOAUTHTOKEN environment variable",
@@ -226,15 +230,14 @@ static void LoadInternal(ExtensionLoader &loader) {
 	config.AddExtensionOption(
 	    "pg_staleness_query_enabled",
 	    "Whether or not the table catalog cache checks Postgres for external DDL changes before serving a "
-	    "cache hit. Defaults to the opposite of pg_use_information_schema_introspection when not explicitly set "
-	    "(off for pg protocol compatible databases that may not support the underlying query, on for Postgres).",
+	    "cache hit (default: false).",
 	    LogicalType::BOOLEAN, Value::BOOLEAN(false), PostgresClearCacheFunction::ClearCacheOnSetting, SetScope::GLOBAL);
 	config.AddExtensionOption(
 	    "pg_staleness_query",
 	    "Custom query used in place of the default table staleness query when pg_staleness_query_enabled "
 	    "resolves to true. Must contain a ${SCHEMA} placeholder and return at least 3 columns "
 	    "(identity, name, revision marker). Empty (default) uses the built-in pg_class/xmin query.",
-	    LogicalType::VARCHAR, Value(), PostgresClearCacheFunction::ClearCacheOnSetting, SetScope::GLOBAL);
+	    LogicalType::VARCHAR, Value(), SetPostgresStalenessQuery, SetScope::GLOBAL);
 	config.AddExtensionOption("pg_statement_timeout_millis",
 	                          "Postgres statement timeout in milliseconds to set on scan connections",
 	                          LogicalType::UINTEGER, Value());

@@ -40,7 +40,7 @@ optional_ptr<CatalogEntry> PostgresCatalogSet::GetEntry(ClientContext &context, 
 		if (loading_thread == ThreadUtil::GetThreadId()) {
 			return nullptr;
 		}
-		lock_guard<mutex> lock(load_lock);
+		auto lock = PostgresUtils::LockBlocking(load_lock);
 		// try loading entries again - maybe there has been a change remotely
 		auto entry = ReloadEntry(context, transaction, name);
 		if (entry) {
@@ -97,7 +97,7 @@ void PostgresCatalogSet::RefreshStalenessSignature(ClientContext &context, Postg
 
 void PostgresCatalogSet::PromoteStalenessSignature(string signature) {
 	// called from Commit(), possibly a different thread than the one that staged it
-	lock_guard<mutex> lock(load_lock);
+	auto lock = PostgresUtils::LockBlocking(load_lock);
 	staleness_signature = std::move(signature);
 }
 
@@ -139,7 +139,7 @@ void PostgresCatalogSet::TryLoadEntries(ClientContext &context, PostgresTransact
 		auto result = RunStalenessQuery(catalog, context, staleness_query);
 		auto signature = ComputeStalenessSignature(*result);
 
-		lock_guard<mutex> lock(load_lock);
+		auto lock = PostgresUtils::LockBlocking(load_lock);
 		if (is_loaded) {
 			if (signature == staleness_signature) {
 				return;
@@ -152,7 +152,7 @@ void PostgresCatalogSet::TryLoadEntries(ClientContext &context, PostgresTransact
 		return;
 	}
 
-	lock_guard<mutex> lock(load_lock);
+	auto lock = PostgresUtils::LockBlocking(load_lock);
 	if (is_loaded) {
 		// someone else already loaded while we were waiting for the lock.
 		return;
@@ -183,7 +183,7 @@ void PostgresCatalogSet::DropEntry(ClientContext &context, PostgresTransaction &
 
 	// erase the entry from the catalog set
 	{
-		lock_guard<mutex> load_guard(load_lock);
+		auto load_guard = PostgresUtils::LockBlocking(load_lock);
 		lock_guard<mutex> entry_guard(entry_lock);
 		if (entries.erase(entry_name) != 0) {
 			auto name_it = entry_map.find(entry_name);
@@ -224,7 +224,7 @@ void PostgresCatalogSet::ClearEntriesLocked() {
 }
 
 void PostgresCatalogSet::InvalidateEntry(const string &name) {
-	lock_guard<mutex> load_guard(load_lock);
+	auto load_guard = PostgresUtils::LockBlocking(load_lock);
 	lock_guard<mutex> entry_guard(entry_lock);
 	auto entry = entries.find(name);
 	if (entry == entries.end()) {
@@ -246,7 +246,7 @@ void PostgresCatalogSet::InvalidateEntry(const string &name) {
 }
 
 void PostgresCatalogSet::ClearEntries() {
-	lock_guard<mutex> load_guard(load_lock);
+	auto load_guard = PostgresUtils::LockBlocking(load_lock);
 	ClearEntriesLocked();
 }
 

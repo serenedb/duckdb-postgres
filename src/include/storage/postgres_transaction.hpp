@@ -57,7 +57,7 @@ public:
 	//! Locks the connection of the transaction for a use that spans more than one request - e.g. a COPY, which
 	//! another scan of the same statement must not interleave with
 	unique_lock<mutex> LockConnection() {
-		return unique_lock<mutex>(connection_lock);
+		return PostgresUtils::LockBlocking(connection_lock);
 	}
 
 private:

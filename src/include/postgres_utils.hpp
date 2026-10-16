@@ -107,6 +107,7 @@ public:
 	static string GetErrorMessage(PGresult *result, PGconn *conn);
 	//! The extra_info of the exception for a failed result - its SQLSTATE, if the server sent one
 	static unordered_map<string, string> GetErrorInfo(PGresult *result);
+	static unique_lock<mutex> LockBlocking(mutex &lock);
 
 	static bool UseInformationSchemaIntrospection(optional_ptr<ClientContext> context);
 	static bool StalenessQueryEnabled(ClientContext &context);

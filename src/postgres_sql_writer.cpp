@@ -1964,7 +1964,7 @@ string PostgresSQLWriter::WriteAggregate(const FunctionExpression &func, const s
 			// string keys cannot be pinned
 			for (auto &order : func.OrderBy()->orders) {
 				if (PostgresGetStringOrdering(InferType(*order.expression)) != PostgresStringOrdering::NONE) {
-					throw PostgresPushdownNotSupported("the string ordering of the database differs from DuckDB's");
+					throw PostgresPushdownNotSupported("the database collation does not order strings byte-wise");
 				}
 			}
 		}
@@ -2366,7 +2366,7 @@ string PostgresSQLWriter::WriteOrderedOperand(const string &expr_str, const Logi
 		return "CAST(" + expr_str + (is_list ? " AS TEXT[])" : " AS TEXT)") + " COLLATE \"C\"";
 	}
 	default:
-		throw PostgresPushdownNotSupported("the string ordering of the database differs from DuckDB's");
+		throw PostgresPushdownNotSupported("the database collation does not order strings byte-wise");
 	}
 }
 
@@ -2843,7 +2843,7 @@ string PostgresSQLWriter::WriteOrderList(const vector<OrderByNode> &orders, opti
 		if (!is_select || has_distinct || !column.entry) {
 			// a set operation can only be ordered by its result columns, with DISTINCT the ORDER BY expressions must
 			// appear in the select list, and a column a star expands to has no expression - none can pin the collation
-			throw PostgresPushdownNotSupported("the string ordering of the database differs from DuckDB's");
+			throw PostgresPushdownNotSupported("the database collation does not order strings byte-wise");
 		}
 		return WriteOrderedOperand(WriteExpression(*column.entry), type);
 	};
@@ -2879,7 +2879,7 @@ string PostgresSQLWriter::WriteOrderList(const vector<OrderByNode> &orders, opti
 			} else if (has_distinct) {
 				// with DISTINCT the ORDER BY expressions must appear in the select list - pinning the collation would
 				// change them
-				throw PostgresPushdownNotSupported("the string ordering of the database differs from DuckDB's");
+				throw PostgresPushdownNotSupported("the database collation does not order strings byte-wise");
 			} else {
 				keys.push_back(WriteOrderedOperand(WriteOrderingKey(expr), type));
 			}

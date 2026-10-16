@@ -83,7 +83,7 @@ public:
 
 	//! Locks the connection, must be held when calling libpq functions on the result of GetConn()
 	unique_lock<mutex> Lock() {
-		return unique_lock<mutex>(connection_lock);
+		return PostgresUtils::LockBlocking(connection_lock);
 	}
 	PGconn *GetConn() {
 		if (!connection) {

@@ -8,6 +8,7 @@
 #include "duckdb/common/types/uuid.hpp"
 #include "duckdb/common/shared_ptr.hpp"
 #include "duckdb/common/helper.hpp"
+#include "duckdb/parallel/task_scheduler.hpp"
 
 #include "postgres_logging.hpp"
 #include "postgres_prepared_statement.hpp"
@@ -71,6 +72,7 @@ void PostgresConnection::LogQuery(optional_ptr<ClientContext> context, const str
 
 PGresult *PostgresConnection::PQExecute(optional_ptr<ClientContext> context, const string &query,
                                         const PostgresParameters &params, int format) {
+	TaskScheduler::BlockingScope blocking;
 	auto start = std::chrono::steady_clock::now();
 	PGconn *conn = GetConn();
 	PGresult *res = nullptr;
@@ -90,6 +92,7 @@ unique_ptr<PostgresResult> PostgresConnection::TryQuery(optional_ptr<ClientConte
                                                         optional_ptr<string> error_message,
                                                         const PostgresParameters &params, int format,
                                                         optional_ptr<unordered_map<string, string>> error_info) {
+	TaskScheduler::BlockingScope blocking;
 	lock_guard<mutex> guard(connection_lock);
 	auto result = PQExecute(context, query.c_str(), params, format);
 
@@ -124,6 +127,7 @@ unique_ptr<PostgresResult> PostgresConnection::QueryStmt(optional_ptr<ClientCont
                                                          const PostgresPreparedStatement &stmt,
                                                          const PostgresParameters &params, int format) {
 	auto &query = stmt.GetQuery();
+	TaskScheduler::BlockingScope blocking;
 	auto start = std::chrono::steady_clock::now();
 
 	lock_guard<mutex> guard(connection_lock);
@@ -149,6 +153,7 @@ void PostgresConnection::Execute(optional_ptr<ClientContext> context, const stri
 }
 
 vector<unique_ptr<PostgresResult>> PostgresConnection::ExecuteQueries(ClientContext &context, const string &queries) {
+	TaskScheduler::BlockingScope blocking;
 	auto start = std::chrono::steady_clock::now();
 	lock_guard<mutex> guard(connection_lock);
 	auto res = PQsendQuery(GetConn(), queries.c_str());
@@ -207,7 +212,7 @@ bool PostgresConnection::IsOpen() {
 }
 
 void PostgresConnection::Close() {
-	lock_guard<mutex> guard(connection_lock);
+	auto guard = Lock();
 	if (!connection) {
 		return;
 	}
@@ -216,7 +221,7 @@ void PostgresConnection::Close() {
 }
 
 bool PostgresConnection::PingServer(const std::string &health_check_query) {
-	lock_guard<mutex> guard(connection_lock);
+	auto guard = Lock();
 	return PingServerInternal(health_check_query);
 }
 
@@ -231,13 +236,14 @@ bool PostgresConnection::PingServerInternal(const std::string &health_check_quer
 	if (health_check_query.empty()) {
 		return true;
 	}
+	TaskScheduler::BlockingScope blocking;
 	PGresult *res = PQexec(conn, health_check_query.c_str());
 	PostgresResult res_holder(res);
 	return PQresultStatus(res) == PGRES_TUPLES_OK;
 }
 
 bool PostgresConnection::IsAliveNoRoundTrip() {
-	lock_guard<mutex> guard(connection_lock);
+	auto guard = Lock();
 	if (!IsOpen()) {
 		return false;
 	}
@@ -258,10 +264,11 @@ bool PostgresConnection::IsAliveNoRoundTrip() {
 }
 
 void PostgresConnection::Reset(const std::string &health_check_query) {
-	lock_guard<mutex> guard(connection_lock);
+	auto guard = Lock();
 	if (!IsOpen()) {
 		throw InternalException("Cannot reset a connection that is not open");
 	}
+	TaskScheduler::BlockingScope blocking;
 	PGconn *conn = GetConn();
 	auto tx_status = PQtransactionStatus(conn);
 	if (tx_status == PQTRANS_INTRANS || tx_status == PQTRANS_INERROR) {

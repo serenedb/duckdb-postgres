@@ -15,7 +15,7 @@
 #include "duckdb/common/mutex.hpp"
 #include "duckdb/common/optional_ptr.hpp"
 
-#include "dbconnector/pool.hpp"
+#include "dbconnector/storage/connection_pool.hpp"
 
 #include "postgres_connection.hpp"
 
@@ -25,7 +25,7 @@ class PostgresConnectionPool;
 
 using PostgresPoolConnection = dbconnector::pool::PooledConnection<PostgresConnection>;
 
-class PostgresConnectionPool : public dbconnector::pool::ConnectionPool<PostgresConnection> {
+class PostgresConnectionPool : public dbconnector::storage::ConnectionPool<PostgresConnection> {
 public:
 	PostgresConnectionPool(PostgresCatalog &postgres_catalog, ClientContext &context);
 

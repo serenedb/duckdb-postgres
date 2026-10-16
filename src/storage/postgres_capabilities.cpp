@@ -1535,7 +1535,7 @@ bool PostgresCapabilities::SupportsPushdown(const QueryNode &node) {
 				return false;
 			}
 			for (auto &action : entry.second) {
-				if (!action->exclude_columns.empty() || action->column_order != InsertColumnOrder::INSERT_BY_POSITION) {
+				if (action->on_conflict || action->column_order != InsertColumnOrder::INSERT_BY_POSITION) {
 					return false;
 				}
 				switch (action->action_type) {

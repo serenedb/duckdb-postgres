@@ -187,7 +187,7 @@ private:
 	std::shared_ptr<dbconnector::connect::ConnectSessions<PostgresConnection>> connect_sessions;
 
 	PostgresAwsRdsTokenConfig rds_token_config;
-	std::mutex rds_token_mutex;
+	mutex rds_token_mutex;
 	std::string rds_token;
 	std::chrono::steady_clock::time_point rds_token_last_refreshed;
 	std::string connection_string;

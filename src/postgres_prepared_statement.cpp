@@ -1,6 +1,8 @@
 #include "postgres_prepared_statement.hpp"
 #include "postgres_connection.hpp"
 
+#include "duckdb/parallel/task_scheduler.hpp"
+
 #include <atomic>
 
 namespace duckdb {
@@ -54,6 +56,7 @@ void PostgresPreparedStatement::Destroy(PostgresConnection &con) {
 		return;
 	}
 
+	TaskScheduler::BlockingScope blocking;
 	auto conn_lock = con.Lock();
 	auto conn = con.GetConn();
 	PostgresResult close_result(PQclosePrepared(conn, name.c_str()));

@@ -1,5 +1,5 @@
 #include "postgres_binary_parser.hpp"
-#include "duckdb/common/operator/double_cast_operator.hpp"
+#include "duckdb/common/operator/cast_operators.hpp"
 #include "duckdb/common/types/geometry.hpp"
 
 #include "duckdb/common/vector/flat_vector.hpp"
@@ -129,7 +129,7 @@ PostgresDecimal<double> PostgresBinaryParser::ReadDecimalAsDouble() {
 	text.push_back('e');
 	text += exponent_text;
 	double result = 0;
-	if (!TryDoubleCast(text.c_str(), text.size(), result, false)) {
+	if (!TryCast::Operation(string_t(text), result, false)) {
 		throw InvalidInputException("Could not convert Postgres numeric to DOUBLE");
 	}
 	return PostgresDecimal<double>(result);
@@ -470,7 +470,7 @@ void PostgresBinaryParser::ParseValue(const LogicalType &type, const PostgresTyp
 			throw InvalidInputException(
 			    "Expected an array with %llu dimensions, but this array has %llu dimensions. The array stored in "
 			    "Postgres does not match the schema. Postgres does not enforce that arrays match the provided "
-			    "schema but DuckDB requires this.\nSet pg_array_as_varchar=true to read the array as a varchar "
+			    "schema but reading it requires this.\nSet pg_array_as_varchar=true to read the array as a varchar "
 			    "instead.",
 			    expected_dimensions, array_dim);
 		}

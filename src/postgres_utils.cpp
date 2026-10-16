@@ -10,6 +10,7 @@
 #include "postgres_type_oids.hpp"
 #include "duckdb/common/string_util.hpp"
 #include "duckdb/common/types/geometry_crs.hpp"
+#include "duckdb/parallel/task_scheduler.hpp"
 
 namespace duckdb {
 
@@ -52,17 +53,26 @@ unordered_map<string, string> PostgresUtils::GetErrorInfo(PGresult *result) {
 	return info;
 }
 
+unique_lock<mutex> PostgresUtils::LockBlocking(mutex &lock) {
+	unique_lock<mutex> guard(lock, std::try_to_lock);
+	if (!guard.owns_lock()) {
+		TaskScheduler::BlockingScope blocking;
+		guard.lock();
+	}
+	return guard;
+}
+
 PGconn *PostgresUtils::PGConnect(const string &dsn, const string &attach_path) {
 	bool lock_needed = true;
 	{
-		lock_guard<mutex> guard(libpq_init_lock);
+		auto guard = LockBlocking(libpq_init_lock);
 		if (libpq_connect_succeeded_at_least_once) {
 			lock_needed = false;
 		}
 	}
 
 	if (lock_needed) {
-		lock_guard<mutex> guard(libpq_init_lock);
+		auto guard = LockBlocking(libpq_init_lock);
 		idx_t max_attempts = 2;
 		for (idx_t i = 0; i < max_attempts; i++) { // observed sporadic OpenSSL failures on the first connection
 			PostgresConnectCheck check = i < max_attempts - 1 ? PostgresConnectCheck::RETURN_ON_CONNECTION_BAD
@@ -82,7 +92,11 @@ PGconn *PostgresUtils::PGConnect(const string &dsn, const string &attach_path) {
 
 PGconn *PostgresUtils::PGConnectInternal(const string &dsn, const string &attach_path,
                                          PostgresConnectCheck check_behaviour) {
-	PGconn *conn = PQconnectdb(dsn.c_str());
+	PGconn *conn;
+	{
+		TaskScheduler::BlockingScope blocking;
+		conn = PQconnectdb(dsn.c_str());
+	}
 
 	// both PQStatus and PQerrorMessage check for nullptr
 	if (PQstatus(conn) == CONNECTION_BAD) {

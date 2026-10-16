@@ -17,7 +17,8 @@ namespace duckdb {
 using dbconnector::functions::ConfigurePool;
 
 PostgresConnectionPool::PostgresConnectionPool(PostgresCatalog &postgres_catalog, ClientContext &context)
-    : dbconnector::pool::ConnectionPool<PostgresConnection>(CreateConfig(context)), postgres_catalog(postgres_catalog) {
+    : dbconnector::storage::ConnectionPool<PostgresConnection>(CreateConfig(context)),
+      postgres_catalog(postgres_catalog) {
 }
 
 bool PostgresConnectionPool::TryGetConnection(PostgresPoolConnection &connection) {

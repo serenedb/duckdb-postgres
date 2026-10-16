@@ -10,6 +10,7 @@
 #include "postgres_scanner.hpp"
 #include "duckdb/main/database_manager.hpp"
 #include "duckdb/main/attached_database.hpp"
+#include "duckdb/parallel/task_scheduler.hpp"
 #include "storage/postgres_catalog.hpp"
 #include "storage/postgres_transaction.hpp"
 
@@ -304,25 +305,29 @@ static unique_ptr<FunctionData> PGQueryBind(ClientContext &context, TableFunctio
 	// prepare execution of the query to figure out the result types and names
 	unique_ptr<PostgresPreparedStatement> prepared;
 	PGresult *describe_prepared = nullptr;
-	auto start = std::chrono::steady_clock::now();
-	if (ReadsWithBinaryCopy(context, catalog, query_mode, param_values)) {
-		// COPY does not execute the statement, so it is only needed for the description: use the unnamed statement,
-		// which needs no Close, and send Parse and Describe together
-		PGresult *prepared_res_ptr;
-		if (PrepareAndDescribeUnnamed(conn, sql, prepared_res_ptr, describe_prepared)) {
-			PostgresConnection::LogQuery(context, sql, start);
-			PostgresResult describe_owner(describe_prepared);
-			prepared = make_uniq<PostgresPreparedStatement>(conn, pool_connection_id, string(), sql, prepared_res_ptr);
-			describe_owner.res = nullptr;
+	{
+		TaskScheduler::BlockingScope blocking;
+		auto start = std::chrono::steady_clock::now();
+		if (ReadsWithBinaryCopy(context, catalog, query_mode, param_values)) {
+			// COPY does not execute the statement, so it is only needed for the description: use the unnamed
+			// statement, which needs no Close, and send Parse and Describe together
+			PGresult *prepared_res_ptr;
+			if (PrepareAndDescribeUnnamed(conn, sql, prepared_res_ptr, describe_prepared)) {
+				PostgresConnection::LogQuery(context, sql, start);
+				PostgresResult describe_owner(describe_prepared);
+				prepared =
+				    make_uniq<PostgresPreparedStatement>(conn, pool_connection_id, string(), sql, prepared_res_ptr);
+				describe_owner.res = nullptr;
+			}
 		}
-	}
-	if (!prepared) {
-		string stmt_name = PostgresPreparedStatement::GenerateName();
-		PGresult *prepared_res_ptr = PQprepare(conn, stmt_name.c_str(), sql.c_str(), 0, nullptr);
-		PostgresConnection::LogQuery(context, sql, start);
-		prepared = make_uniq<PostgresPreparedStatement>(conn, pool_connection_id, stmt_name, sql, prepared_res_ptr);
-		// use describe_prepared
-		describe_prepared = PQdescribePrepared(conn, prepared->GetName().c_str());
+		if (!prepared) {
+			string stmt_name = PostgresPreparedStatement::GenerateName();
+			PGresult *prepared_res_ptr = PQprepare(conn, stmt_name.c_str(), sql.c_str(), 0, nullptr);
+			PostgresConnection::LogQuery(context, sql, start);
+			prepared = make_uniq<PostgresPreparedStatement>(conn, pool_connection_id, stmt_name, sql, prepared_res_ptr);
+			// use describe_prepared
+			describe_prepared = PQdescribePrepared(conn, prepared->GetName().c_str());
+		}
 	}
 	PostgresResult describe_wrapper(describe_prepared);
 	if (!describe_prepared || PQresultStatus(describe_prepared) != PGRES_COMMAND_OK) {

@@ -481,7 +481,7 @@ static bool PostgresParallelStateNext(ClientContext &context, const FunctionData
 	D_ASSERT(bind_data_p);
 	auto bind_data = (const PostgresBindData *)bind_data_p;
 
-	lock_guard<mutex> parallel_lock(gstate.lock);
+	auto parallel_lock = PostgresUtils::LockBlocking(gstate.lock);
 	lstate.batch_idx = gstate.batch_idx++;
 	if (gstate.page_idx < bind_data->pages_approx) {
 		auto page_max = gstate.page_idx + bind_data->pages_per_task;
@@ -506,7 +506,7 @@ bool PostgresGlobalState::TryOpenNewConnection(ClientContext &context, PostgresL
 	attached_catalog = PostgresCatalog::Lookup(context, bind_data.catalog_name);
 	pg_catalog = &attached_catalog.Get<PostgresCatalog>();
 	{
-		lock_guard<mutex> parallel_lock(lock);
+		auto parallel_lock = PostgresUtils::LockBlocking(lock);
 		if (!used_main_thread) {
 			if (bind_data.can_use_main_thread) {
 				lstate.global_connection = &GetConnection(context);
@@ -557,7 +557,7 @@ static unique_ptr<LocalTableFunctionState> GetLocalState(ClientContext &context,
 	}
 	if (bind_data.pages_approx == 0 || bind_data.requires_materialization) {
 		PostgresInitInternal(context, &bind_data, *local_state, 0, POSTGRES_TID_MAX);
-		lock_guard<mutex> parallel_lock(gstate.lock);
+		auto parallel_lock = PostgresUtils::LockBlocking(gstate.lock);
 		gstate.page_idx = POSTGRES_TID_MAX;
 	} else if (!PostgresParallelStateNext(context, input.bind_data.get(), *local_state, gstate)) {
 		local_state->done = true;
@@ -691,7 +691,7 @@ double PostgresScanProgress(ClientContext &context, const FunctionData *bind_dat
 	auto &bind_data = bind_data_p->Cast<PostgresBindData>();
 	auto &gstate = global_state->Cast<PostgresGlobalState>();
 
-	lock_guard<mutex> parallel_lock(gstate.lock);
+	auto parallel_lock = PostgresUtils::LockBlocking(gstate.lock);
 	double progress = 100 * double(gstate.page_idx) / double(bind_data.pages_approx);
 	return MinValue<double>(100, progress);
 }

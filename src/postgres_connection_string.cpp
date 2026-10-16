@@ -86,7 +86,7 @@ bool PostgresConnectionString::IsURI(const string &conn_string) {
 void PostgresConnectionString::AppendDefaultApplicationName(string &conn_string,
                                                             PostgresConnectionStringFormat format) {
 	// a fallback name lets PGAPPNAME and user-specified names take precedence
-	string app_name = "fallback_application_name=DuckDB";
+	string app_name = "fallback_application_name=serenedb";
 	if (format == PostgresConnectionStringFormat::KEY_VALUE) {
 		if (conn_string.length() == 0 || conn_string[conn_string.length() - 1] != ' ') {
 			conn_string.push_back(' ');

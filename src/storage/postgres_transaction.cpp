@@ -91,7 +91,7 @@ PostgresConnection &PostgresTransaction::GetConnectionWithoutTransaction() {
 
 PostgresConnection &PostgresTransaction::GetConnection(ClientContext &context) {
 	auto &con = GetConnectionRaw();
-	lock_guard<mutex> guard(transaction_state_lock);
+	auto guard = PostgresUtils::LockBlocking(transaction_state_lock);
 	if (transaction_state == PostgresTransactionState::TRANSACTION_NOT_YET_STARTED) {
 		string query = GetBeginTransactionQuery();
 		con.Execute(context, query);
@@ -114,7 +114,7 @@ string PostgresTransaction::GetDSN() {
 
 unique_ptr<PostgresResult> PostgresTransaction::Query(ClientContext &context, const string &query) {
 	auto &con = GetConnectionRaw();
-	unique_lock<mutex> guard(transaction_state_lock);
+	auto guard = PostgresUtils::LockBlocking(transaction_state_lock);
 	if (transaction_state == PostgresTransactionState::TRANSACTION_NOT_YET_STARTED) {
 		transaction_state = PostgresTransactionState::TRANSACTION_STARTED;
 		string transaction_start = GetBeginTransactionQuery();
@@ -138,7 +138,7 @@ unique_ptr<PostgresResult> PostgresTransaction::QueryWithoutTransaction(ClientCo
 
 vector<unique_ptr<PostgresResult>> PostgresTransaction::ExecuteQueries(ClientContext &context, const string &queries) {
 	auto &con = GetConnectionRaw();
-	unique_lock<mutex> guard(transaction_state_lock);
+	auto guard = PostgresUtils::LockBlocking(transaction_state_lock);
 	if (transaction_state == PostgresTransactionState::TRANSACTION_NOT_YET_STARTED) {
 		transaction_state = PostgresTransactionState::TRANSACTION_STARTED;
 		string transaction_start = GetBeginTransactionQuery();

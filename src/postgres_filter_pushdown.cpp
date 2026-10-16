@@ -26,11 +26,13 @@ CreatePostgresConfig(PostgresInstanceType instance_type = PostgresInstanceType::
 
 	if (instance_type == PostgresInstanceType::REDSHIFT) {
 		// Redshift does not understand the '\x...' bytea hex format, '\x41'::BYTEA is read as the bytes "x41"
-		return table_scan::FilterPushdown::CreateConfig('"', '\'', query::QuoteEscapeStyle::DOUBLE_QUOTE, "FROM_HEX('",
-		                                                "')", "C", WriteDistinctFrom);
+		return table_scan::FilterPushdown::CreateConfig('"', '\'', query::QuoteEscapeStyle::DOUBLE_QUOTE,
+		                                                query::Dialect::Postgres, "FROM_HEX('", "')", "C",
+		                                                WriteDistinctFrom);
 	}
-	return table_scan::FilterPushdown::CreateConfig('"', '\'', query::QuoteEscapeStyle::DOUBLE_QUOTE, "'\\x",
-	                                                "'::BYTEA", "C", WriteDistinctFrom);
+	return table_scan::FilterPushdown::CreateConfig('"', '\'', query::QuoteEscapeStyle::DOUBLE_QUOTE,
+	                                                query::Dialect::Postgres, "'\\x", "'::BYTEA", "C",
+	                                                WriteDistinctFrom);
 }
 
 bool PostgresFilterPushdown::CanPushExpressionDown(ClientContext &, const LogicalGet &, Expression &expr) {

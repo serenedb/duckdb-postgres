@@ -47,10 +47,10 @@ query II
 FROM postgres_query('rds_attached',
 '
 SELECT application_name, state FROM pg_stat_activity
-WHERE application_name = ''DuckDB''
+WHERE application_name = ''serenedb''
 ')
 ----
-DuckDB	active
+serenedb	active
 
 statement ok
 DROP SECRET rds_secret
@@ -79,7 +79,7 @@ query II
 FROM postgres_query('rds_attached',
 '
 SELECT application_name, state FROM pg_stat_activity
-WHERE application_name = ''DuckDB''
+WHERE application_name = ''serenedb''
 ')
 ----
 

@@ -586,7 +586,7 @@ string PostgresCatalog::GetConnectionString() {
 	}
 
 	// AWS RDS IAM token hadling below
-	std::lock_guard<std::mutex> rds_token_lock(rds_token_mutex);
+	auto rds_token_lock = PostgresUtils::LockBlocking(rds_token_mutex);
 
 	auto now = std::chrono::steady_clock::now();
 	bool expired = false;

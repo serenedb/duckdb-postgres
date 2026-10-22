@@ -37,8 +37,9 @@ public:
 	optional_ptr<ClientContext> GetContext();
 
 	string GetDSN();
-	unique_ptr<PostgresResult> Query(const string &query);
-	unique_ptr<PostgresResult> QueryWithoutTransaction(const string &query);
+	unique_ptr<PostgresResult> Query(const string &query, const PostgresParameters &params = PostgresParameters());
+	unique_ptr<PostgresResult> QueryWithoutTransaction(const string &query,
+	                                                   const PostgresParameters &params = PostgresParameters());
 	vector<unique_ptr<PostgresResult>> ExecuteQueries(ClientContext &context, const string &queries);
 	static PostgresTransaction &Get(ClientContext &context, Catalog &catalog);
 	static string GetBeginTransactionQuery(PostgresIsolationLevel isolation_level, AccessMode access_mode);
@@ -50,6 +51,13 @@ public:
 	PostgresTransactionState GetTransactionState() const {
 		return transaction_state;
 	}
+	PostgresIsolationLevel GetIsolationLevel() const {
+		return isolation_level;
+	}
+	AccessMode GetAccessMode() const {
+		return access_mode;
+	}
+	const string &GetExportedSnapshot();
 	void StageStalenessSignature(PostgresCatalogSet &catalog_set, string signature);
 
 private:
@@ -58,6 +66,7 @@ private:
 	AccessMode access_mode;
 	PostgresIsolationLevel isolation_level;
 	string temporary_schema;
+	string exported_snapshot;
 	mutex referenced_entries_lock;
 	reference_map_t<CatalogEntry, shared_ptr<CatalogEntry>> referenced_entries;
 	mutex pending_signatures_lock;

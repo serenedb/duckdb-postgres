@@ -8,10 +8,9 @@
 #include "duckdb/common/types/uuid.hpp"
 #include "duckdb/common/shared_ptr.hpp"
 #include "duckdb/common/helper.hpp"
+#include "duckdb/parallel/task_scheduler.hpp"
 
 namespace duckdb {
-
-static bool debug_postgres_print_queries = false;
 
 OwnedPostgresConnection::OwnedPostgresConnection(PGconn *conn) : connection(conn) {
 }
@@ -63,15 +62,20 @@ static bool ResultHasError(PGresult *result) {
 	}
 }
 
-PGresult *PostgresConnection::PQExecute(optional_ptr<ClientContext> context, const string &query,
-                                        const PostgresParameters &params) {
-	if (PostgresConnection::DebugPrintQueries()) {
-		Printer::Print(query + "\n");
+void PostgresConnection::LogQuery(optional_ptr<ClientContext> context, const string &query,
+                                  std::chrono::steady_clock::time_point start) {
+	if (!context) {
+		return;
 	}
-	int64_t start_time = std::chrono::time_point_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now())
-	                         .time_since_epoch()
-	                         .count();
+	auto duration =
+	    std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+	DUCKDB_LOG(*context, PostgresQueryLogType, query, duration);
+}
 
+PGresult *PostgresConnection::PQExecute(optional_ptr<ClientContext> context, const string &query,
+                                        const PostgresParameters &params, int result_format) {
+	TaskScheduler::BlockingScope blocking;
+	auto start = std::chrono::steady_clock::now();
 	PGconn *conn = GetConn();
 	PGresult *res = nullptr;
 
@@ -79,25 +83,19 @@ PGresult *PostgresConnection::PQExecute(optional_ptr<ClientContext> context, con
 		res = PQexec(GetConn(), query.c_str());
 	} else {
 		// Unlike PQexec, PQexecParams allows at most one SQL command in the given string.
-		int format = 0; // text format
 		res = PQexecParams(conn, query.c_str(), params.Count(), params.Types(), params.Values(), params.Lengths(),
-		                   params.Formats(), format);
+		                   params.Formats(), result_format);
 	}
-
-	int64_t end_time = std::chrono::time_point_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now())
-	                       .time_since_epoch()
-	                       .count();
-	if (context) {
-		DUCKDB_LOG(*context, PostgresQueryLogType, query, end_time - start_time);
-	}
+	LogQuery(context, query, start);
 	return res;
 }
 
 unique_ptr<PostgresResult> PostgresConnection::TryQuery(optional_ptr<ClientContext> context, const string &query,
                                                         optional_ptr<string> error_message,
-                                                        const PostgresParameters &params) {
+                                                        const PostgresParameters &params, int result_format) {
+	TaskScheduler::BlockingScope blocking;
 	lock_guard<mutex> guard(connection->connection_lock);
-	auto result = PQExecute(context, query.c_str(), params);
+	auto result = PQExecute(context, query.c_str(), params, result_format);
 
 	if (ResultHasError(result)) {
 		if (error_message) {
@@ -111,9 +109,9 @@ unique_ptr<PostgresResult> PostgresConnection::TryQuery(optional_ptr<ClientConte
 }
 
 unique_ptr<PostgresResult> PostgresConnection::Query(optional_ptr<ClientContext> context, const string &query,
-                                                     const PostgresParameters &params) {
+                                                     const PostgresParameters &params, int result_format) {
 	string error_msg;
-	auto result = TryQuery(context, query, &error_msg, params);
+	auto result = TryQuery(context, query, &error_msg, params, result_format);
 	if (!result) {
 		throw std::runtime_error(error_msg);
 	}
@@ -126,14 +124,11 @@ void PostgresConnection::Execute(optional_ptr<ClientContext> context, const stri
 }
 
 vector<unique_ptr<PostgresResult>> PostgresConnection::ExecuteQueries(ClientContext &context, const string &queries) {
-	if (PostgresConnection::DebugPrintQueries()) {
-		Printer::Print(queries + "\n");
-	}
-	int64_t start_time = std::chrono::time_point_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now())
-	                         .time_since_epoch()
-	                         .count();
+	TaskScheduler::BlockingScope blocking;
+	auto start = std::chrono::steady_clock::now();
 	auto res = PQsendQuery(GetConn(), queries.c_str());
 	if (res == 0) {
+		LogQuery(context, queries, start);
 		throw std::runtime_error("Failed to execute query \"" + queries + "\": " + string(PQerrorMessage(GetConn())));
 	}
 	vector<unique_ptr<PostgresResult>> results;
@@ -155,13 +150,10 @@ vector<unique_ptr<PostgresResult>> PostgresConnection::ExecuteQueries(ClientCont
 		}
 		results.push_back(std::move(result));
 	}
+	LogQuery(context, queries, start);
 	if (!error_message.empty()) {
 		throw std::runtime_error(error_message);
 	}
-	int64_t end_time = std::chrono::time_point_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now())
-	                       .time_since_epoch()
-	                       .count();
-	DUCKDB_LOG(context, PostgresQueryLogType, queries, end_time - start_time);
 	return results;
 }
 
@@ -205,6 +197,7 @@ bool PostgresConnection::PingServer(const std::string &health_check_query) {
 	if (health_check_query.empty()) {
 		return true;
 	}
+	TaskScheduler::BlockingScope blocking;
 	PGresult *res = PQexec(conn, health_check_query.c_str());
 	PostgresResult res_holder(res);
 	return PQresultStatus(res) == PGRES_TUPLES_OK;
@@ -214,6 +207,7 @@ void PostgresConnection::Reset(const std::string &health_check_query) {
 	if (!IsOpen()) {
 		throw InternalException("Cannot reset a connection that is not open");
 	}
+	TaskScheduler::BlockingScope blocking;
 	PGconn *conn = GetConn();
 	auto tx_status = PQtransactionStatus(conn);
 	if (tx_status == PQTRANS_INTRANS || tx_status == PQTRANS_INERROR) {
@@ -235,14 +229,6 @@ void PostgresConnection::Reset(const std::string &health_check_query) {
 
 vector<IndexInfo> PostgresConnection::GetIndexInfo(const string &table_name) {
 	return vector<IndexInfo>();
-}
-
-void PostgresConnection::DebugSetPrintQueries(bool print) {
-	debug_postgres_print_queries = print;
-}
-
-bool PostgresConnection::DebugPrintQueries() {
-	return debug_postgres_print_queries;
 }
 
 } // namespace duckdb

@@ -8,12 +8,16 @@
 #include "duckdb/common/helper.hpp"
 #include "duckdb/parser/parsed_data/create_table_function_info.hpp"
 
+#include "duckdb/common/vector/struct_vector.hpp"
+#include "duckdb/parallel/task_scheduler.hpp"
+
 #include "postgres_oauth.hpp"
 #include "postgres_filter_pushdown.hpp"
 #include "postgres_scanner.hpp"
 #include "postgres_result.hpp"
 #include "postgres_binary_reader.hpp"
 #include "postgres_text_reader.hpp"
+#include "postgres_type_oids.hpp"
 #include "storage/postgres_catalog.hpp"
 #include "storage/postgres_transaction.hpp"
 #include "storage/postgres_table_set.hpp"
@@ -23,6 +27,17 @@ namespace duckdb {
 static constexpr uint32_t POSTGRES_TID_MAX = 4294967295;
 
 struct PostgresGlobalState;
+
+struct PostgresLookupState {
+	unique_ptr<PostgresBinaryParser> parser;
+	unique_ptr<PostgresResult> result;
+	idx_t row = 0;
+	vector<vector<char>> param_bufs;
+	//! Keys in the in-flight request; dedups result ordinals so a duplicate
+	//! remote row cannot claim a second survivor slot.
+	idx_t key_count = 0;
+	vector<bool> seen;
+};
 
 struct PostgresLocalState : public LocalTableFunctionState {
 	bool done = false;
@@ -62,6 +77,9 @@ struct PostgresGlobalState : public GlobalTableFunctionState {
 	idx_t MaxThreads() const override {
 		return max_threads;
 	}
+
+	PostgresPoolConnection lookup_pool_connection;
+	PostgresLookupState lookup;
 
 private:
 	PostgresConnection connection;
@@ -192,18 +210,6 @@ static unique_ptr<FunctionData> PostgresBind(ClientContext &context, TableFuncti
 	return std::move(bind_data);
 }
 
-static bool ContainsCastToVarchar(const PostgresType &type) {
-	if (type.info == PostgresTypeAnnotation::CAST_TO_VARCHAR) {
-		return true;
-	}
-	for (auto &child : type.children) {
-		if (ContainsCastToVarchar(child)) {
-			return true;
-		}
-	}
-	return false;
-}
-
 static void PostgresInitInternal(ClientContext &context, const PostgresBindData *bind_data_p,
                                  PostgresLocalState &lstate, idx_t task_min, idx_t task_max) {
 	D_ASSERT(bind_data_p);
@@ -217,31 +223,20 @@ static void PostgresInitInternal(ClientContext &context, const PostgresBindData 
 			col_names += ", ";
 		}
 		if (column_id == COLUMN_IDENTIFIER_ROW_ID) {
-			if (bind_data->table_name.empty() || !bind_data->emit_ctid) {
-				// count(*) over postgres_query
+			if (bind_data->table_name.empty()) {
+				// count(*) over postgres_query: no base table to take a ctid from.
 				col_names += "NULL";
 			} else {
+				// A named base table: the duckdb rowid IS the postgres ctid
+				// (page<<16 | tuple). Emit it whenever the rowid is projected --
+				// e.g. a view-backed inverted index keying its lookup on ctid --
+				// not only on the update/delete row-identity path (emit_ctid).
 				col_names += "ctid";
 			}
 		} else {
 			col_names += PostgresUtils::WriteIdentifier(bind_data->names[column_id]);
-			if (bind_data->postgres_types[column_id].info == PostgresTypeAnnotation::CAST_TO_VARCHAR) {
-				col_names += "::VARCHAR";
-			} else if (bind_data->types[column_id].id() == LogicalTypeId::LIST) {
-				if (bind_data->postgres_types[column_id].info != PostgresTypeAnnotation::STANDARD) {
-					continue;
-				}
-				if (bind_data->postgres_types[column_id].children[0].info == PostgresTypeAnnotation::CAST_TO_VARCHAR) {
-					col_names += "::VARCHAR[]";
-				}
-			} else {
-				if (ContainsCastToVarchar(bind_data->postgres_types[column_id])) {
-					throw NotImplementedException("Error reading table \"%s\" - cast to varchar not implemented for "
-					                              "composite column \"%s\" (type %s)",
-					                              bind_data->table_name, bind_data->names[column_id],
-					                              bind_data->types[column_id].ToString());
-				}
-			}
+			col_names += PostgresUtils::VarcharCast(bind_data->types[column_id], bind_data->postgres_types[column_id],
+			                                        bind_data->table_name, bind_data->names[column_id]);
 		}
 	}
 
@@ -281,7 +276,7 @@ static void PostgresInitInternal(ClientContext &context, const PostgresBindData 
 	if (!bind_data->order_by_and_limit_bind_data.limit_clause.empty()) {
 		query += bind_data->order_by_and_limit_bind_data.limit_clause;
 	}
-	if (!bind_data->use_text_protocol) {
+	if (!bind_data->use_text_protocol && bind_data->params.Empty()) {
 		query = StringUtil::Format(R"(COPY (%s) TO STDOUT (FORMAT "binary");)", query);
 	} else {
 		query += ";";
@@ -339,9 +334,9 @@ static unique_ptr<GlobalTableFunctionState> PostgresInitGlobalState(ClientContex
 		auto &transaction = Transaction::Get(context, *pg_catalog).Cast<PostgresTransaction>();
 		unique_ptr<PostgresResult> pg_res;
 		if (bind_data.use_transaction) {
-			pg_res = transaction.Query(bind_data.sql);
+			pg_res = transaction.Query(bind_data.sql, bind_data.params);
 		} else {
-			pg_res = transaction.QueryWithoutTransaction(bind_data.sql);
+			pg_res = transaction.QueryWithoutTransaction(bind_data.sql, bind_data.params);
 		}
 		vector<LogicalType> rowcount_types {LogicalType::BIGINT};
 		auto materialized = make_uniq<ColumnDataCollection>(Allocator::Get(context), rowcount_types);
@@ -355,6 +350,18 @@ static unique_ptr<GlobalTableFunctionState> PostgresInitGlobalState(ClientContex
 		materialized->Append(append_state, rowcount_chunk);
 		result->collection = std::move(materialized);
 		result->collection->InitializeScan(result->scan_state);
+		return std::move(result);
+	}
+	if (bind_data.lookup) {
+		if (pg_catalog) {
+			{
+				auto oauth_token_holder = SetThreadLocalOAuthTokenFromSessionOption(context);
+				result->lookup_pool_connection = pg_catalog->GetConnectionPool().ForceAcquire();
+			}
+			result->SetConnection(result->lookup_pool_connection.GetConnection().GetConnection());
+		} else {
+			result->SetConnection(PostgresConnection::Open(bind_data.dsn, bind_data.attach_path));
+		}
 		return std::move(result);
 	}
 
@@ -508,7 +515,9 @@ void PostgresLocalState::ScanChunk(ClientContext &context, const PostgresBindDat
                                    PostgresGlobalState &gstate, DataChunk &output) {
 	idx_t output_offset = 0;
 	if (!reader) {
-		if (bind_data.use_text_protocol) {
+		if (!bind_data.params.Empty()) {
+			reader = make_uniq<PostgresParamBinaryReader>(connection, column_ids, bind_data);
+		} else if (bind_data.use_text_protocol) {
 			reader = make_uniq<PostgresTextReader>(context, connection, column_ids, bind_data);
 		} else {
 			reader = make_uniq<PostgresBinaryReader>(connection, column_ids, bind_data);
@@ -532,6 +541,236 @@ void PostgresLocalState::ScanChunk(ClientContext &context, const PostgresBindDat
 			return;
 		}
 	}
+}
+
+static OperatorResultType PostgresLookupRows(ClientContext &context, const PostgresBindData &bind_data, PGconn *conn,
+                                             PostgresLookupState &state, DataChunk &keys, std::span<idx_t> survivors,
+                                             DataChunk &output) {
+	// A live result means this call continues draining the request the
+	// previous call started (duckdb re-invokes with the same input chunk after
+	// HAVE_MORE_OUTPUT); otherwise the keys begin a new remote request.
+	if (!state.result) {
+		const idx_t key_count = keys.ColumnCount();
+		if (key_count != bind_data.lookup_param_types.size()) {
+			throw BinderException("postgres_lookup expected %llu key columns, got %llu",
+			                      bind_data.lookup_param_types.size(), key_count);
+		}
+		const idx_t nparams = key_count;
+		state.param_bufs.resize(nparams);
+		vector<const char *> values(nparams);
+		vector<int> lengths(nparams);
+		vector<int> formats(nparams);
+		for (idx_t k = 0; k < nparams; k++) {
+			auto slot =
+			    CreateVectorArrayParam(bind_data.lookup_param_types[k], keys.data[k], keys.size(), state.param_bufs[k]);
+			values[k] = slot.ptr;
+			lengths[k] = slot.length;
+			formats[k] = slot.format;
+		}
+		auto start = std::chrono::steady_clock::now();
+		PGresult *lookup;
+		{
+			TaskScheduler::BlockingScope blocking;
+			lookup = PQexecParams(conn, bind_data.sql.c_str(), static_cast<int>(nparams), nullptr, values.data(),
+			                      lengths.data(), formats.data(), 1);
+		}
+		state.result = make_uniq<PostgresResult>(lookup);
+		PostgresConnection::LogQuery(context, bind_data.sql, start);
+		auto res = state.result->res;
+		if (!res || PQresultStatus(res) != PGRES_TUPLES_OK) {
+			string err = res ? PQresultErrorMessage(res) : PQerrorMessage(conn);
+			state.result.reset();
+			throw IOException("Failed to execute lookup statement \"%s\": %s", bind_data.sql, err);
+		}
+		state.row = 0;
+		state.key_count = keys.size();
+		state.seen.assign(keys.size(), false);
+	}
+	auto res = state.result->res;
+	const auto total = static_cast<idx_t>(PQntuples(res));
+	const int nfields = PQnfields(res);
+	// Result column 0 is the 1-based ordinal of the requested key: consumed per
+	// row (it feeds pk_survivors), never emitted, so the output carries result
+	// columns [1, nfields).
+	if (static_cast<idx_t>(nfields - 1) != output.ColumnCount()) {
+		throw BinderException("postgres_lookup returned %d columns, output expects %llu", nfields - 1,
+		                      output.ColumnCount());
+	}
+	if (!state.parser) {
+		state.parser =
+		    make_uniq<PostgresBinaryParser>(bind_data.types, bind_data.postgres_types, bind_data.type_config);
+	}
+	idx_t dst = output.size();
+	while (state.row < total && dst < STANDARD_VECTOR_SIZE) {
+		const int row = static_cast<int>(state.row++);
+		if (PQgetisnull(res, row, 0)) {
+			continue;
+		}
+		if (PQgetlength(res, row, 0) != static_cast<int>(sizeof(uint64_t))) {
+			throw BinderException("postgres_lookup expects a bigint first result column");
+		}
+		const auto ord = static_cast<int64_t>(ntohll(Load<uint64_t>(data_ptr_cast(PQgetvalue(res, row, 0)))));
+		if (ord < 1 || static_cast<idx_t>(ord) > state.key_count || state.seen[ord - 1]) {
+			continue;
+		}
+		state.seen[ord - 1] = true;
+		survivors[dst] = static_cast<idx_t>(ord) - 1;
+		for (int c = 1; c < nfields; c++) {
+			auto &out_vec = output.data[c - 1];
+			if (PQgetisnull(res, row, c)) {
+				FlatVector::SetNull(out_vec, dst, true);
+				continue;
+			}
+			state.parser->ReadCell(bind_data.types[c], bind_data.postgres_types[c],
+			                       data_ptr_cast(PQgetvalue(res, row, c)), static_cast<idx_t>(PQgetlength(res, row, c)),
+			                       out_vec, dst);
+		}
+		dst++;
+	}
+	output.SetCardinality(dst);
+	if (state.row < total) {
+		return OperatorResultType::HAVE_MORE_OUTPUT;
+	}
+	state.result.reset();
+	return OperatorResultType::NEED_MORE_INPUT;
+}
+
+OperatorResultType PostgresLookupScan(ExecutionContext &context, TableFunctionInput &data, DataChunk &keys,
+                                      DataChunk &output) {
+	auto &gstate = data.global_state->Cast<PostgresGlobalState>();
+	return PostgresLookupRows(context.client, data.bind_data->Cast<PostgresBindData>(),
+	                          gstate.GetConnection().GetConn(), gstate.lookup, keys, data.pk_survivors, output);
+}
+
+struct PostgresTableLookupGlobalState : public GlobalTableFunctionState {
+	explicit PostgresTableLookupGlobalState(ClientContext &context) : lookup_bind(context) {
+	}
+
+	idx_t MaxThreads() const override {
+		return max_threads;
+	}
+
+	PostgresBindData lookup_bind;
+	idx_t max_threads = 1;
+	mutex lock;
+	bool used_main_connection = false;
+};
+
+struct PostgresTableLookupLocalState : public LocalTableFunctionState {
+	PostgresPoolConnection pool_connection;
+	PostgresConnection connection;
+	PostgresLookupState lookup;
+};
+
+static unique_ptr<GlobalTableFunctionState> PostgresTableLookupInitGlobal(ClientContext &context,
+                                                                          TableFunctionInitInput &input) {
+	auto &bind_data = input.bind_data->Cast<PostgresBindData>();
+	auto result = make_uniq<PostgresTableLookupGlobalState>(context);
+	auto &lookup = result->lookup_bind;
+	lookup.catalog_name = bind_data.catalog_name;
+	lookup.type_config = bind_data.type_config;
+	lookup.lookup = true;
+	lookup.lookup_param_types.push_back(TIDARRAYOID);
+	lookup.types.push_back(LogicalType::BIGINT);
+	lookup.postgres_types.emplace_back();
+	lookup.names.emplace_back("ord");
+	string columns;
+	const auto output_count = input.projection_ids.empty() ? input.column_ids.size() : input.projection_ids.size();
+	for (idx_t c = 0; c < output_count; c++) {
+		const auto column_id = input.column_ids[input.projection_ids.empty() ? c : input.projection_ids[c]];
+		auto &name = bind_data.names[column_id];
+		lookup.types.push_back(bind_data.types[column_id]);
+		lookup.postgres_types.push_back(bind_data.postgres_types[column_id]);
+		lookup.names.push_back(name);
+		columns += ", t." + PostgresUtils::WriteIdentifier(name) +
+		           PostgresUtils::VarcharCast(bind_data.types[column_id], bind_data.postgres_types[column_id],
+		                                      bind_data.table_name, name);
+	}
+	lookup.sql = StringUtil::Format("SELECT u.ord%s FROM unnest($1::tid[]) WITH ORDINALITY u(id, ord) JOIN %s.%s AS t "
+	                                "ON t.ctid = u.id",
+	                                columns, PostgresUtils::WriteIdentifier(bind_data.schema_name),
+	                                PostgresUtils::WriteIdentifier(bind_data.table_name));
+	result->max_threads = TaskScheduler::GetScheduler(context).NumberOfThreads();
+	return std::move(result);
+}
+
+static unique_ptr<LocalTableFunctionState>
+PostgresTableLookupInitLocal(ExecutionContext &context, TableFunctionInitInput &, GlobalTableFunctionState *gstate_p) {
+	auto &gstate = gstate_p->Cast<PostgresTableLookupGlobalState>();
+	auto attached_catalog = PostgresCatalog::Lookup(context.client, gstate.lookup_bind.catalog_name);
+	auto &pg_catalog = attached_catalog.Get<PostgresCatalog>();
+	auto &transaction = Transaction::Get(context.client, pg_catalog).Cast<PostgresTransaction>();
+	auto result = make_uniq<PostgresTableLookupLocalState>();
+	{
+		lock_guard<mutex> guard(gstate.lock);
+		if (!gstate.used_main_connection) {
+			gstate.used_main_connection = true;
+			result->connection = PostgresConnection(transaction.GetConnection().GetConnection());
+			return std::move(result);
+		}
+	}
+	{
+		auto oauth_token_holder = SetThreadLocalOAuthTokenFromSessionOption(context.client);
+		result->pool_connection = pg_catalog.GetConnectionPool().ForceAcquire();
+	}
+	result->connection = PostgresConnection(result->pool_connection.GetConnection().GetConnection());
+	PostgresScanConnect(context.client, result->connection, transaction.GetExportedSnapshot(), AccessMode::READ_ONLY,
+	                    transaction.GetIsolationLevel());
+	return std::move(result);
+}
+
+static OperatorResultType PostgresTableLookup(ExecutionContext &context, TableFunctionInput &data, DataChunk &input,
+                                              DataChunk &output) {
+	auto &gstate = data.global_state->Cast<PostgresTableLookupGlobalState>();
+	auto &lstate = data.local_state->Cast<PostgresTableLookupLocalState>();
+	lock_guard<mutex> guard(lstate.connection.GetConnection()->connection_lock);
+	while (PostgresLookupRows(context.client, gstate.lookup_bind, lstate.connection.GetConn(), lstate.lookup, input,
+	                          data.pk_survivors, output) == OperatorResultType::HAVE_MORE_OUTPUT) {
+	}
+	return OperatorResultType::NEED_MORE_INPUT;
+}
+
+static bool IsRemote(PostgresConnection &connection) {
+	const string address = PQhostaddr(connection.GetConn());
+	return !address.empty() && !StringUtil::StartsWith(address, "127.") && address != "::1";
+}
+
+static bool PostgresScanSupportsLookup(ClientContext &context, const LogicalGet &get, TableFunctionLookupInfo &info) {
+	auto &bind_data = get.bind_data->Cast<PostgresBindData>();
+	info.row_storage = true;
+	info.row_id_names = {"ctid"};
+	info.applies_limit = !bind_data.order_by_and_limit_bind_data.limit_clause.empty();
+	if (bind_data.catalog_name.empty() || bind_data.table_name.empty() || !bind_data.sql.empty() ||
+	    !bind_data.read_only || bind_data.use_text_protocol || info.applies_limit) {
+		return false;
+	}
+	auto attached_catalog = PostgresCatalog::Lookup(context, bind_data.catalog_name);
+	auto &pg_catalog = attached_catalog.Get<PostgresCatalog>();
+	auto &transaction = Transaction::Get(context, pg_catalog).Cast<PostgresTransaction>();
+	if (transaction.GetIsolationLevel() == PostgresIsolationLevel::READ_COMMITTED) {
+		return false;
+	}
+	auto relation = transaction.Query(
+	    StringUtil::Format("SELECT relkind IN ('r', 'm') AND NOT relhassubclass FROM pg_class WHERE oid = %s::regclass",
+	                       PostgresUtils::WriteLiteral(PostgresUtils::WriteIdentifier(bind_data.schema_name) + "." +
+	                                                   PostgresUtils::WriteIdentifier(bind_data.table_name))));
+	if (!relation->GetBool(0, 0)) {
+		return false;
+	}
+	info.remote = IsRemote(transaction.GetConnection());
+	return true;
+}
+
+static vector<column_t> PostgresScanGetRowIdColumns(ClientContext &, optional_ptr<FunctionData>) {
+	return {COLUMN_IDENTIFIER_ROW_ID};
+}
+
+static TableFunction PostgresScanGetLookupFunction(ClientContext &, const LogicalGet &) {
+	TableFunction lookup;
+	lookup.init_global = PostgresTableLookupInitGlobal;
+	lookup.init_local = PostgresTableLookupInitLocal;
+	lookup.in_out_function = PostgresTableLookup;
+	return lookup;
 }
 
 static void PostgresScan(ClientContext &context, TableFunctionInput &data, DataChunk &output) {
@@ -634,6 +873,9 @@ PostgresScanFunction::PostgresScanFunction()
 	cardinality = PostgresScanCardinality;
 	table_scan_progress = PostgresScanProgress;
 	get_bind_info = PostgresGetBindInfo;
+	get_row_id_columns = PostgresScanGetRowIdColumns;
+	supports_lookup = PostgresScanSupportsLookup;
+	get_lookup_function = PostgresScanGetLookupFunction;
 	projection_pushdown = true;
 	global_initialization = TableFunctionInitialization::INITIALIZE_ON_SCHEDULE;
 }
@@ -652,8 +894,12 @@ PostgresScanFunctionFilterPushdown::PostgresScanFunctionFilterPushdown()
 	cardinality = PostgresScanCardinality;
 	table_scan_progress = PostgresScanProgress;
 	get_bind_info = PostgresGetBindInfo;
+	get_row_id_columns = PostgresScanGetRowIdColumns;
+	supports_lookup = PostgresScanSupportsLookup;
+	get_lookup_function = PostgresScanGetLookupFunction;
 	projection_pushdown = true;
 	filter_pushdown = true;
+	supports_pushdown_filter = PostgresFilterPushdown::SupportsPushdownFilter;
 	global_initialization = TableFunctionInitialization::INITIALIZE_ON_SCHEDULE;
 }
 

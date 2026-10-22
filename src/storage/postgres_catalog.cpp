@@ -31,6 +31,7 @@
 #include "duckdb/parser/parsed_data/create_table_info.hpp"
 #include "duckdb/parser/statement/create_statement.hpp"
 #include "duckdb/main/secret/secret_manager.hpp"
+#include "duckdb/logging/logger.hpp"
 
 #include "postgres_connection_string.hpp"
 #include "postgres_connection.hpp"
@@ -100,28 +101,28 @@ void PostgresCatalog::InitializeRemotePushdown(ClientContext &context, PostgresC
 }
 
 template <class T>
-static bool PostgresCheckPushdown(bool enabled, PostgresCapabilities &capabilities, const T &construct,
-                                  const char *construct_name) {
+static bool PostgresCheckPushdown(DatabaseInstance &db, bool enabled, PostgresCapabilities &capabilities,
+                                  const T &construct, const char *construct_name) {
 	if (!enabled) {
 		return false;
 	}
 	auto result = capabilities.SupportsPushdown(construct);
-	if (!result && PostgresConnection::DebugPrintQueries()) {
-		Printer::Print("Remote pushdown: " + string(construct_name) + " not supported: " + construct.ToString());
+	if (!result) {
+		DUCKDB_LOG_DEBUG(db, "Remote pushdown: %s not supported: %s", construct_name, construct.ToString());
 	}
 	return result;
 }
 
 bool PostgresCatalog::SupportsPushdown(const ParsedExpression &expression) {
-	return PostgresCheckPushdown(remote_pushdown_enabled, capabilities, expression, "expression");
+	return PostgresCheckPushdown(GetDatabase(), remote_pushdown_enabled, capabilities, expression, "expression");
 }
 
 bool PostgresCatalog::SupportsPushdown(const TableRef &ref) {
-	return PostgresCheckPushdown(remote_pushdown_enabled, capabilities, ref, "table reference");
+	return PostgresCheckPushdown(GetDatabase(), remote_pushdown_enabled, capabilities, ref, "table reference");
 }
 
 bool PostgresCatalog::SupportsPushdown(const QueryNode &node) {
-	return PostgresCheckPushdown(remote_pushdown_enabled, capabilities, node, "query");
+	return PostgresCheckPushdown(GetDatabase(), remote_pushdown_enabled, capabilities, node, "query");
 }
 
 static bool PostgresIsCreateTableAs(const SQLStatement &statement) {
@@ -137,13 +138,11 @@ bool PostgresCatalog::SupportsPushdown(const SQLStatement &statement) {
 	    !Settings::Get<DefaultCollationSetting>(GetDatabase()).empty()) {
 		// DuckDB compares the strings in the query with the collation - the statement is executed locally then,
 		// the query is pushed down on its own (and executed locally as well)
-		if (PostgresConnection::DebugPrintQueries()) {
-			Printer::Print("Remote pushdown: statement not supported, default_collation is set: " +
-			               statement.ToString());
-		}
+		DUCKDB_LOG_DEBUG(GetDatabase(), "Remote pushdown: statement not supported, default_collation is set: %s",
+		                 statement.ToString());
 		return false;
 	}
-	return PostgresCheckPushdown(remote_pushdown_enabled, capabilities, statement, "statement");
+	return PostgresCheckPushdown(GetDatabase(), remote_pushdown_enabled, capabilities, statement, "statement");
 }
 
 vector<string> PostgresCatalog::GetRemotePushdownPreliminaryQueries(ClientContext &context, bool requires_time_zone) {
@@ -274,9 +273,7 @@ unique_ptr<TableRef> PostgresCatalog::RemoteExecute(ClientContext &context, uniq
 	}
 	if (!Settings::Get<DefaultCollationSetting>(context).empty()) {
 		// DuckDB compares strings with the collation
-		if (PostgresConnection::DebugPrintQueries()) {
-			Printer::Print("Remote pushdown: executing locally, default_collation is set");
-		}
+		DUCKDB_LOG_DEBUG(context, "Remote pushdown: executing locally, default_collation is set");
 		return PostgresExecuteLocally(std::move(local_node));
 	}
 	BoundStatement bound;
@@ -286,9 +283,8 @@ unique_ptr<TableRef> PostgresCatalog::RemoteExecute(ClientContext &context, uniq
 		bound = binder->Bind(*bind_node);
 	} catch (std::exception &ex) {
 		// the query cannot be bound - execute it locally so that DuckDB reports the error
-		if (PostgresConnection::DebugPrintQueries()) {
-			Printer::Print("Remote pushdown: executing locally, the query cannot be bound: " + string(ex.what()));
-		}
+		DUCKDB_LOG_DEBUG(context, "Remote pushdown: executing locally, the query cannot be bound: %s",
+		                 string(ex.what()));
 		return PostgresExecuteLocally(std::move(local_node));
 	}
 
@@ -297,9 +293,7 @@ unique_ptr<TableRef> PostgresCatalog::RemoteExecute(ClientContext &context, uniq
 		query = PostgresSQLWriter::WriteQuery(context, *this, *node, &bound.types);
 	} catch (PostgresPushdownNotSupported &ex) {
 		// the query contains a construct that cannot be translated for the types it operates on
-		if (PostgresConnection::DebugPrintQueries()) {
-			Printer::Print("Remote pushdown: executing locally, " + string(ex.what()));
-		}
+		DUCKDB_LOG_DEBUG(context, "Remote pushdown: executing locally, %s", string(ex.what()));
 		return PostgresExecuteLocally(std::move(local_node));
 	}
 	auto preliminary_queries = GetRemotePushdownPreliminaryQueries(context, query.requires_time_zone);
@@ -698,6 +692,10 @@ DatabaseSize PostgresCatalog::GetDatabaseSize(ClientContext &context) {
 }
 
 void PostgresCatalog::InvalidateCacheEntry(ClientContext &context, const PostgresCacheInvalidation &invalidation) {
+	{
+		lock_guard<mutex> guard(describe_cache_lock);
+		describe_cache.clear();
+	}
 	auto &transaction = PostgresTransaction::Get(context, *this);
 	if (invalidation.type == CatalogType::SCHEMA_ENTRY) {
 		schemas.InvalidateEntry(invalidation.name);
@@ -716,6 +714,10 @@ void PostgresCatalog::InvalidateCacheEntry(ClientContext &context, const Postgre
 }
 
 void PostgresCatalog::ClearCache() {
+	{
+		lock_guard<mutex> guard(describe_cache_lock);
+		describe_cache.clear();
+	}
 	schemas.ClearEntries();
 }
 

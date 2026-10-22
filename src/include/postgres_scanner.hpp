@@ -68,6 +68,11 @@ public:
 	bool command_only = false;
 	//! Set by postgres_query, clears the attached catalog cache after the query is executed
 	bool clear_catalog_cache = false;
+	//! Set by postgres_lookup's bind: the statement is prepared once on a connection pinned
+	//! for the scan's lifetime and executed per input key chunk, key columns encoded as
+	//! binary array parameters straight from the vectors.
+	bool lookup = false;
+	vector<Oid> lookup_param_types;
 	idx_t max_threads = 1;
 	PostgresTypeConfig type_config;
 	//! The server the scan reads from - set in PrepareBind
@@ -78,13 +83,15 @@ public:
 	uint64_t pinned_connection_id = 0;
 
 	//! Statement prepared by postgres_query's bind to describe the query result
-	unique_ptr<PostgresPreparedStatement> prepared_statement;
+	shared_ptr<PostgresPreparedStatement> prepared_statement;
 
 public:
 	void SetTablePages(idx_t approx_num_pages);
 
 	unique_ptr<FunctionData> Copy() const override {
-		throw NotImplementedException("");
+		auto result = make_uniq<PostgresBindData>(*this);
+		result->prepared_statement = nullptr;
+		return std::move(result);
 	}
 	bool Equals(const FunctionData &other_p) const override {
 		return false;
@@ -111,6 +118,17 @@ class PostgresQueryFunction : public TableFunction {
 public:
 	PostgresQueryFunction();
 };
+
+//! The value-addressed materialization TF (the parquet-lookup analogue for a remote
+//! postgres): binds like postgres_query but with $-parameters resolved as per-call key
+//! columns, taken as the in_out_function input chunk.
+class PostgresLookupFunction : public TableFunction {
+public:
+	PostgresLookupFunction();
+};
+
+OperatorResultType PostgresLookupScan(ExecutionContext &context, TableFunctionInput &data, DataChunk &keys,
+                                      DataChunk &output);
 
 class PostgresExecuteFunction : public TableFunction {
 public:

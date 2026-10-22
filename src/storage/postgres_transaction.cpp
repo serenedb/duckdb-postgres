@@ -112,6 +112,13 @@ string PostgresTransaction::GetDSN() {
 	return GetConnectionRaw().GetDSN();
 }
 
+const string &PostgresTransaction::GetExportedSnapshot(ClientContext &context) {
+	if (exported_snapshot.empty()) {
+		exported_snapshot = Query(context, "SELECT pg_export_snapshot()")->GetString(0, 0);
+	}
+	return exported_snapshot;
+}
+
 unique_ptr<PostgresResult> PostgresTransaction::Query(ClientContext &context, const string &query) {
 	auto &con = GetConnectionRaw();
 	unique_lock<mutex> guard(transaction_state_lock);

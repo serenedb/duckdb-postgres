@@ -367,6 +367,7 @@ LogicalType PostgresUtils::TypeToLogicalType(optional_ptr<ClientContext> context
 		child_type_info.type_name = pgtypename.substr(1);
 		child_type_info.type_modifier = type_info.type_modifier;
 		child_type_info.type_schema = type_info.type_schema;
+		child_type_info.type_kind = type_info.element_kind;
 		PostgresType child_pg_type;
 		auto child_type =
 		    PostgresUtils::TypeToLogicalType(context, schema, type_config, child_type_info, child_pg_type);
@@ -481,6 +482,12 @@ LogicalType PostgresUtils::TypeToLogicalType(optional_ptr<ClientContext> context
 	if (!context || !schema || type_info.type_schema.empty()) {
 		// unsupported, or no type schema to resolve custom types in
 		// (information_schema introspection) - fallback to varchar
+		postgres_type.info = PostgresTypeAnnotation::CAST_TO_VARCHAR;
+		return LogicalType::VARCHAR;
+	}
+	if (type_info.type_kind != 0 && type_info.type_kind != 'e' && type_info.type_kind != 'c') {
+		// PostgresTypeSet holds enums and composites only, so pg_type already tells us this lookup cannot
+		// find anything - and a miss costs a round trip for every column of that type
 		postgres_type.info = PostgresTypeAnnotation::CAST_TO_VARCHAR;
 		return LogicalType::VARCHAR;
 	}
@@ -635,6 +642,44 @@ string PostgresUtils::RedshiftOidToName(uint32_t oid) {
 	default:
 		return string();
 	}
+}
+
+static bool ContainsCastToVarchar(const PostgresType &type) {
+	if (type.info == PostgresTypeAnnotation::CAST_TO_VARCHAR) {
+		return true;
+	}
+	for (auto &child : type.children) {
+		if (ContainsCastToVarchar(child)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static const PostgresType &InnermostArrayElement(const LogicalType &type, const PostgresType &postgres_type) {
+	auto *element_type = &type;
+	auto *element = &postgres_type;
+	while (element_type->id() == LogicalTypeId::LIST && element->info == PostgresTypeAnnotation::STANDARD) {
+		element_type = &ListType::GetChildType(*element_type);
+		element = &element->children[0];
+	}
+	return *element;
+}
+
+string PostgresUtils::VarcharCast(const LogicalType &type, const PostgresType &postgres_type, const string &table,
+                                  const string &column) {
+	if (postgres_type.info == PostgresTypeAnnotation::CAST_TO_VARCHAR) {
+		return "::VARCHAR";
+	}
+	if (InnermostArrayElement(type, postgres_type).info == PostgresTypeAnnotation::CAST_TO_VARCHAR) {
+		return "::VARCHAR[]";
+	}
+	if (ContainsCastToVarchar(postgres_type)) {
+		throw NotImplementedException("Error reading table \"%s\" - cast to varchar not implemented for "
+		                              "composite column \"%s\" (type %s)",
+		                              table, column, type.ToString());
+	}
+	return string();
 }
 
 string PostgresUtils::PostgresOidToName(uint32_t oid) {

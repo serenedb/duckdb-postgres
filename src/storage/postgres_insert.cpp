@@ -562,7 +562,6 @@ void PostgresCatalog::MaterializePostgresScans(PhysicalOperator &op) {
 			bind_data.requires_materialization = true;
 			bind_data.max_threads = 1;
 			bind_data.can_use_main_thread = true;
-			bind_data.emit_ctid = true;
 		}
 	}
 	for (auto &child : op.children) {

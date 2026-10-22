@@ -45,7 +45,7 @@ bool PostgresBinaryParser::ReadChunk(DataChunk &output, const vector<column_t> &
 			if (col_idx == COLUMN_IDENTIFIER_ROW_ID) {
 				PostgresType ctid_type;
 				ctid_type.info = PostgresTypeAnnotation::CTID;
-				ReadValue(LogicalType::BIGINT, ctid_type, out_vec, output_offset);
+				ReadValue(out_vec.GetType(), ctid_type, out_vec, output_offset);
 			} else {
 				ReadValue(types[col_idx], postgres_types[col_idx], out_vec, output_offset);
 			}
@@ -488,6 +488,16 @@ void PostgresBinaryParser::ParseValue(const LogicalType &type, const PostgresTyp
 			CheckValueLength(value_len, sizeof(double) * 2, type);
 			FlatVector::GetDataMutable<double>(child_entries[0])[output_offset] = ReadDouble();
 			FlatVector::GetDataMutable<double>(child_entries[1])[output_offset] = ReadDouble();
+			break;
+		}
+		if (postgres_type.info == PostgresTypeAnnotation::CTID) {
+			// ctid projected as STRUCT{block_number, tuple_offset}: read the
+			// 6-byte tid straight into the two struct fields.
+			CheckValueLength(value_len, sizeof(int32_t) + sizeof(int16_t), type);
+			FlatVector::GetDataMutable<uint32_t>(child_entries[0])[output_offset] =
+			    static_cast<uint32_t>(ReadInteger<int32_t>());
+			FlatVector::GetDataMutable<uint16_t>(child_entries[1])[output_offset] =
+			    static_cast<uint16_t>(ReadInteger<int16_t>());
 			break;
 		}
 		auto entry_count = ReadInteger<uint32_t>();

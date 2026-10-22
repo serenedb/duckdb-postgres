@@ -52,6 +52,13 @@ public:
 	PostgresTransactionState GetTransactionState() const {
 		return transaction_state;
 	}
+	PostgresIsolationLevel GetIsolationLevel() const {
+		return isolation_level;
+	}
+	AccessMode GetAccessMode() const {
+		return access_mode;
+	}
+	const string &GetExportedSnapshot(ClientContext &context);
 	void StageStalenessSignature(PostgresCatalogSet &catalog_set, string signature);
 
 	//! Locks the connection of the transaction for a use that spans more than one request - e.g. a COPY, which
@@ -70,6 +77,8 @@ private:
 	AccessMode access_mode;
 	PostgresIsolationLevel isolation_level;
 	string temporary_schema;
+	mutex exported_snapshot_lock;
+	string exported_snapshot;
 	mutex referenced_entries_lock;
 	reference_map_t<CatalogEntry, shared_ptr<CatalogEntry>> referenced_entries;
 	mutex pending_signatures_lock;

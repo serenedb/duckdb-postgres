@@ -823,7 +823,10 @@ static OperatorResultType PostgresTableLookup(ExecutionContext &context, TableFu
 	return OperatorResultType::NEED_MORE_INPUT;
 }
 
-static bool IsRemote(PostgresConnection &connection) {
+static bool IsRemote(PostgresRemoteMode mode, PostgresConnection &connection) {
+	if (mode != PostgresRemoteMode::AUTO) {
+		return mode == PostgresRemoteMode::REMOTE;
+	}
 	auto conn_lock = connection.Lock();
 	const string address = PQhostaddr(connection.GetConn());
 	return !address.empty() && !StringUtil::StartsWith(address, "127.") && address != "::1";
@@ -852,7 +855,7 @@ static bool PostgresScanSupportsLookup(ClientContext &context, const LogicalGet 
 	if (!relation->GetBool(0, 0)) {
 		return false;
 	}
-	info.remote = IsRemote(transaction.GetConnection(context));
+	info.remote = IsRemote(pg_catalog.remote_mode, transaction.GetConnection(context));
 	return true;
 }
 

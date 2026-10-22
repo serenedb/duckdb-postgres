@@ -75,7 +75,7 @@ static const std::vector<std::string> other_option_names = {
 };
 // clang-format on
 
-static const std::string &ResolveAlias(const std::string &input_name) {
+const std::string &PostgresSecrets::ResolveAlias(const std::string &input_name) {
 	auto it = connection_option_aliases.find(input_name);
 	if (it == connection_option_aliases.end()) {
 		return input_name;
@@ -116,8 +116,13 @@ unique_ptr<BaseSecret> PostgresSecrets::CreateFunction(ClientContext &context, C
 		}
 		result->secret_map[Identifier(name)] = named_param.second.ToString();
 	}
-	result->redact_keys = {"password", "sslpassword", "oauth_client_secret", "uri"};
+	result->redact_keys = RedactedOptionNames();
 	return std::move(result);
+}
+
+const identifier_set_t &PostgresSecrets::RedactedOptionNames() {
+	static const identifier_set_t names {"password", "sslpassword", "oauth_client_secret", "uri"};
+	return names;
 }
 
 void PostgresSecrets::SetSecretParameters(CreateSecretFunction &function) {

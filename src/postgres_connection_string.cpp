@@ -1,6 +1,5 @@
 #include "postgres_connection_string.hpp"
 
-#include <cstring>
 #include <string>
 #include <memory>
 #include <libpq-fe.h>
@@ -17,89 +16,52 @@ string PostgresConnectionString::Escape(const string &input) {
 	return QueryWriter::WriteQuotedAndEscaped(config, input);
 }
 
+string PostgresConnectionString::Option(const string &name, const string &value) {
+	return name + "=" + Escape(value) + " ";
+}
+
 string PostgresConnectionString::ExtractOption(const KeyValueSecret &kv_secret, const string &name) {
 	Value input_val = kv_secret.TryGetValue(Identifier(name));
 	if (input_val.IsNull()) {
 		// not provided
 		return string();
 	}
-	string result;
-	result += name;
-	result += "=";
-	result += Escape(input_val.ToString());
-	result += " ";
-	return result;
-}
-
-bool PostgresConnectionString::ContainsApplicationName(const std::string &conninfo_str) {
-	char *errmsg = nullptr;
-
-	// Parse the connection string into an array of PQconninfoOption structs
-	PQconninfoOption *options = PQconninfoParse(conninfo_str.c_str(), &errmsg);
-
-	if (!options) {
-		std::string err_str;
-		if (errmsg) {
-			err_str = std::string(errmsg);
-			PQfreemem(errmsg);
-		}
-		throw InvalidInputException("Failed to parse connection string: \"%s\"", err_str);
-	}
-
-	bool found = false;
-
-	for (PQconninfoOption *opt = options; opt->keyword != nullptr; ++opt) {
-		if (std::strcmp(opt->keyword, "application_name") == 0 ||
-		    std::strcmp(opt->keyword, "fallback_application_name") == 0) {
-			// opt->val will be non-null if it was explicitly defined in the string
-			if (opt->val != nullptr && std::strlen(opt->val) > 0) {
-				found = true;
-				break;
-			}
-		}
-	}
-
-	// cleanup
-	PQconninfoFree(options);
-	if (errmsg) {
-		PQfreemem(errmsg);
-	}
-
-	return found;
-}
-
-// libpq allows '?' in the user info, so the query starts at the first '?' after it
-static std::string::size_type FindURIQueryStart(const string &uri) {
-	auto scheme_end = uri.find("://");
-	auto start = scheme_end == std::string::npos ? 0 : scheme_end + 3;
-	auto user_info_end = uri.find_first_of("@/", start);
-	if (user_info_end != std::string::npos && uri[user_info_end] == '@') {
-		start = user_info_end + 1;
-	}
-	return uri.find('?', start);
+	return Option(name, input_val.ToString());
 }
 
 bool PostgresConnectionString::IsURI(const string &conn_string) {
 	return StringUtil::StartsWith(conn_string, "postgresql://") || StringUtil::StartsWith(conn_string, "postgres://");
 }
 
-void PostgresConnectionString::AppendDefaultApplicationName(string &conn_string,
-                                                            PostgresConnectionStringFormat format) {
-	// a fallback name lets PGAPPNAME and user-specified names take precedence
-	string app_name = "fallback_application_name=serenedb";
-	if (format == PostgresConnectionStringFormat::KEY_VALUE) {
-		if (conn_string.length() == 0 || conn_string[conn_string.length() - 1] != ' ') {
-			conn_string.push_back(' ');
-		}
-	} else {
-		auto query_start = FindURIQueryStart(conn_string);
-		if (query_start == std::string::npos) {
-			conn_string.push_back('?');
-		} else if (query_start + 1 < conn_string.length() && conn_string.back() != '&') {
-			conn_string.push_back('&');
+vector<std::pair<string, string>> PostgresConnectionString::Parse(const string &conn_string) {
+	char *errmsg = nullptr;
+	std::unique_ptr<PQconninfoOption, void (*)(PQconninfoOption *)> options(
+	    PQconninfoParse(conn_string.c_str(), &errmsg), PQconninfoFree);
+	if (errmsg) {
+		PQfreemem(errmsg);
+	}
+	if (!options) {
+		throw InvalidInputException("Failed to parse the Postgres connection string, expected keyword=value pairs or "
+		                            "postgresql://[userspec@][hostspec][/dbname][?paramspec]");
+	}
+	vector<std::pair<string, string>> result;
+	for (auto option = options.get(); option->keyword; option++) {
+		if (option->val) {
+			result.emplace_back(option->keyword, option->val);
 		}
 	}
-	conn_string += app_name;
+	return result;
+}
+
+string PostgresConnectionString::ToKeyValue(const string &conn_string) {
+	if (!IsURI(conn_string)) {
+		return conn_string;
+	}
+	string result;
+	for (auto &option : Parse(conn_string)) {
+		result += Option(option.first, option.second);
+	}
+	return result;
 }
 
 } // namespace duckdb

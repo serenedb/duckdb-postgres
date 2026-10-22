@@ -440,17 +440,11 @@ string PostgresCatalog::GetConnectDisplay() {
 	// `postgres://<host>[:<port>]` — standard postgres URI shorthand. dbname is already shown
 	// via current_database in the prompt, so it's omitted here.
 	string host, port;
-	for (auto &pair : StringUtil::Split(connection_string, " ")) {
-		auto eq = pair.find('=');
-		if (eq == string::npos) {
-			continue;
-		}
-		auto key = pair.substr(0, eq);
-		auto val = pair.substr(eq + 1);
-		if (key == "host") {
-			host = val;
-		} else if (key == "port") {
-			port = val;
+	for (auto &option : PostgresConnectionString::Parse(connection_string)) {
+		if (option.first == "host") {
+			host = option.second;
+		} else if (option.first == "port") {
+			port = option.second;
 		}
 	}
 	string result = "postgres://";
@@ -478,12 +472,13 @@ unique_ptr<SecretEntry> GetSecret(ClientContext &context, const string &secret_n
 }
 
 PostgresCatalog::PostgresCatalog(ClientContext &ctx, AttachedDatabase &db_p, string attach_path_p,
-                                 AccessMode access_mode, vector<string> schemas_to_load,
+                                 string connection_options_p, AccessMode access_mode, vector<string> schemas_to_load,
                                  PostgresIsolationLevel isolation_level, const string &secret_name,
                                  SecretStorageTable secret_storage_table_p, PostgresTextProtocolMode text_protocol_mode,
-                                 string connect_display_p)
-    : Catalog(db_p), attach_path(std::move(attach_path_p)), access_mode(access_mode), isolation_level(isolation_level),
-      text_protocol_mode(text_protocol_mode), schemas(*this, schemas_to_load),
+                                 PostgresRemoteMode remote_mode, string connect_display_p)
+    : Catalog(db_p), attach_path(std::move(attach_path_p)), connection_options(std::move(connection_options_p)),
+      access_mode(access_mode), isolation_level(isolation_level), text_protocol_mode(text_protocol_mode),
+      remote_mode(remote_mode), schemas(*this, schemas_to_load),
       connection_pool(make_shared_ptr<PostgresConnectionPool>(*this, ctx)),
       default_schema(schemas_to_load.size() > 0 ? Identifier(schemas_to_load[0]) : Identifier()),
       secret_storage_table(std::move(secret_storage_table_p)), connect_display(std::move(connect_display_p)),
@@ -492,7 +487,7 @@ PostgresCatalog::PostgresCatalog(ClientContext &ctx, AttachedDatabase &db_p, str
 	auto secret_entry = GetSecretEntry(ctx, secret_name);
 	this->rds_token_config = PostgresAws::ExtractTokenConfigFromSecret(ctx, secret_entry);
 	if (!rds_token_config.Enabled()) {
-		this->connection_string = CreateConnectionString(secret_entry, attach_path);
+		this->connection_string = CreateConnectionString(secret_entry, attach_path, connection_options);
 	}
 
 	if (default_schema.empty()) {
@@ -524,11 +519,12 @@ unique_ptr<SecretEntry> PostgresCatalog::GetSecretEntry(ClientContext &ctx, cons
 	return secret_entry;
 }
 
-string PostgresCatalog::CreateConnectionString(optional_ptr<SecretEntry> secret_entry, const string &attach_path) {
-	string connection_string = attach_path;
-	bool user_specified_app_name = PostgresConnectionString::ContainsApplicationName(connection_string);
-	bool secret_has_app_name = false;
-	string secret_connection_info;
+// a fallback name lets PGAPPNAME and user-specified names take precedence
+static constexpr const char *DEFAULT_APPLICATION_NAME = "fallback_application_name=serenedb ";
+
+string PostgresCatalog::CreateConnectionString(optional_ptr<SecretEntry> secret_entry, const string &attach_path,
+                                               const string &connection_options) {
+	string connection_string = DEFAULT_APPLICATION_NAME;
 	if (secret_entry) {
 		// secret found - read data
 		const auto &kv_secret = dynamic_cast<const KeyValueSecret &>(*secret_entry->secret);
@@ -548,36 +544,17 @@ string PostgresCatalog::CreateConnectionString(optional_ptr<SecretEntry> secret_
 				throw BinderException("ATTACH path must be empty when 'URI' option is specified, was: \"%s\"",
 				                      attach_path);
 			}
-			string uri = uri_val.ToString();
-			bool uri_has_app_name = PostgresConnectionString::ContainsApplicationName(uri);
-			if (!uri_has_app_name) {
-				PostgresConnectionString::AppendDefaultApplicationName(uri, PostgresConnectionStringFormat::URI);
+			if (!connection_options.empty()) {
+				throw BinderException("ATTACH options cannot be specified when 'URI' option is specified");
 			}
-			return uri;
+			return connection_string + PostgresConnectionString::ToKeyValue(uri_val.ToString());
 		}
-
-		secret_has_app_name = !kv_secret.TryGetValue("application_name").IsNull() ||
-		                      !kv_secret.TryGetValue("fallback_application_name").IsNull();
 
 		for (const string &opt_name : PostgresSecrets::ConnectionOptionNames()) {
-			secret_connection_info += PostgresConnectionString::ExtractOption(kv_secret, opt_name);
+			connection_string += PostgresConnectionString::ExtractOption(kv_secret, opt_name);
 		}
 	}
-
-	if (!(user_specified_app_name || secret_has_app_name)) {
-		if (PostgresConnectionString::IsURI(connection_string)) {
-			// libpq cannot read key/value pairs in front of a URI, so the name goes into the URI
-			PostgresConnectionString::AppendDefaultApplicationName(connection_string,
-			                                                       PostgresConnectionStringFormat::URI);
-		} else {
-			PostgresConnectionString::AppendDefaultApplicationName(secret_connection_info,
-			                                                       PostgresConnectionStringFormat::KEY_VALUE);
-			secret_connection_info.push_back(' ');
-		}
-	}
-	connection_string = secret_connection_info + connection_string;
-
-	return connection_string;
+	return connection_string + connection_options + PostgresConnectionString::ToKeyValue(attach_path);
 }
 
 string PostgresCatalog::GetConnectionString() {
@@ -600,8 +577,9 @@ string PostgresCatalog::GetConnectionString() {
 	if (expired) {
 		this->rds_token = PostgresAws::GenerateRdsAuthToken(GetAttached(), rds_token_config);
 		this->rds_token_last_refreshed = now;
-		this->connection_string = rds_token_config.base_connection_string +
-		                          "password=" + PostgresConnectionString::Escape(rds_token) + " " + attach_path;
+		this->connection_string = DEFAULT_APPLICATION_NAME + rds_token_config.base_connection_string +
+		                          connection_options + PostgresConnectionString::Option("password", rds_token) +
+		                          PostgresConnectionString::ToKeyValue(attach_path);
 	}
 	return std::string(connection_string.data(), connection_string.length());
 }

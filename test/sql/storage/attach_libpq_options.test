@@ -1,0 +1,69 @@
+# name: test/sql/storage/attach_libpq_options.test
+# description: Test the libpq keyword options of ATTACH and of a secret with a URI path, against a port no server listens on
+# group: [storage]
+
+require postgres_scanner
+
+statement error
+ATTACH 'postgresql://127.0.0.1/db' AS d (TYPE POSTGRES, PORT 1, USER 'u', PASSWORD 'hunter2', CONNECT_TIMEOUT 5)
+----
+Unable to connect to Postgres at "postgresql://127.0.0.1/db": connection to server at "127.0.0.1", port 1 failed
+
+statement error
+ATTACH 'postgresql://127.0.0.1/db' AS d (TYPE POSTGRES, PORT 1, USER 'u', PASSWORD 'hunter2', CONNECT_TIMEOUT 5)
+----
+<!REGEX>:.*hunter2.*
+
+statement error
+ATTACH 'postgresql://127.0.0.1/db?port=1&connect_timeout=5' AS d (TYPE POSTGRES, PORT 2)
+----
+Unable to connect to Postgres at "postgresql://127.0.0.1/db?port=1&connect_timeout=5": connection to server at "127.0.0.1", port 1 failed
+
+statement ok
+CREATE SECRET port_1 (TYPE POSTGRES, PORT '1', USER 'u', PASSWORD 'hunter2', CONNECT_TIMEOUT '5')
+
+statement error
+ATTACH 'postgresql://127.0.0.1/db' AS d (TYPE POSTGRES, SECRET port_1)
+----
+Unable to connect to Postgres at "postgresql://127.0.0.1/db": connection to server at "127.0.0.1", port 1 failed
+
+statement error
+ATTACH 'postgresql://127.0.0.1/db' AS d (TYPE POSTGRES, SECRET port_1)
+----
+<!REGEX>:.*hunter2.*
+
+statement ok
+CREATE SECRET port_2 (TYPE POSTGRES, PORT '2', CONNECT_TIMEOUT '5')
+
+statement error
+ATTACH 'postgres://127.0.0.1/db' AS d (TYPE POSTGRES, SECRET port_2, PORT 1)
+----
+Unable to connect to Postgres at "postgres://127.0.0.1/db": connection to server at "127.0.0.1", port 1 failed
+
+statement error
+ATTACH 'postgresql://127.0.0.1:1/db' AS d (TYPE POSTGRES, SECRET port_2)
+----
+Unable to connect to Postgres at "postgresql://127.0.0.1:1/db": connection to server at "127.0.0.1", port 1 failed
+
+statement error
+ATTACH 'postgresql://u:hunter2%zz@127.0.0.1:1/db' AS d (TYPE POSTGRES)
+----
+Failed to parse the Postgres connection string
+
+statement error
+ATTACH 'postgresql://u:hunter2%zz@127.0.0.1:1/db' AS d (TYPE POSTGRES)
+----
+<!REGEX>:.*hunter2.*
+
+statement ok
+CREATE SECRET uri_secret (TYPE POSTGRES, URI 'postgresql://127.0.0.1/nope')
+
+statement error
+ATTACH '' AS d (TYPE POSTGRES, SECRET uri_secret, PASSWORD 'hunter2')
+----
+ATTACH options cannot be specified when 'URI' option is specified
+
+statement error
+ATTACH '' AS d (TYPE POSTGRES, SECRET uri_secret, PASSWORD 'hunter2')
+----
+<!REGEX>:.*hunter2.*

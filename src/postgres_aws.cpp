@@ -151,21 +151,12 @@ PostgresAwsRdsTokenConfig PostgresAws::ExtractTokenConfigFromSecret(ClientContex
 	const auto &kv_template_secret = dynamic_cast<const KeyValueSecret &>(*template_secret->secret);
 	config.template_options = kv_template_secret.secret_map;
 
-	bool has_app_name =
-	    !kv.TryGetValue("application_name").IsNull() || !kv.TryGetValue("fallback_application_name").IsNull();
-
 	// Build the base connection string (without password)
 	for (const string &opt_name : PostgresSecrets::ConnectionOptionNames()) {
 		if (opt_name == "password" || opt_name == "passfile") {
 			continue;
 		}
 		config.base_connection_string += PostgresConnectionString::ExtractOption(kv, opt_name);
-	}
-
-	if (!has_app_name) {
-		PostgresConnectionString::AppendDefaultApplicationName(config.base_connection_string,
-		                                                       PostgresConnectionStringFormat::KEY_VALUE);
-		config.base_connection_string.push_back(' ');
 	}
 
 	return config;

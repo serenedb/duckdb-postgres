@@ -14,19 +14,19 @@
 
 namespace duckdb {
 
-enum class PostgresConnectionStringFormat { KEY_VALUE, URI };
-
 struct PostgresConnectionString {
 	static string Escape(const string &input);
 
-	static string ExtractOption(const KeyValueSecret &kv_secret, const string &name);
+	static string Option(const string &name, const string &value);
 
-	static bool ContainsApplicationName(const std::string &conn_str);
+	static string ExtractOption(const KeyValueSecret &kv_secret, const string &name);
 
 	//! Whether libpq reads the connection string as a URI rather than key/value pairs
 	static bool IsURI(const string &conn_string);
 
-	static void AppendDefaultApplicationName(string &conn_string, PostgresConnectionStringFormat format);
+	static vector<std::pair<string, string>> Parse(const string &conn_string);
+
+	static string ToKeyValue(const string &conn_string);
 };
 
 } // namespace duckdb

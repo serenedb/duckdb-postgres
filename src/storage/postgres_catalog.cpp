@@ -477,13 +477,14 @@ unique_ptr<SecretEntry> GetSecret(ClientContext &context, const string &secret_n
 	return nullptr;
 }
 
-PostgresCatalog::PostgresCatalog(ClientContext &ctx, AttachedDatabase &db_p, string attach_path_p,
+PostgresCatalog::PostgresCatalog(ClientContext &ctx, AttachedDatabase &db_p, string attach_path_p, string credentials_p,
                                  AccessMode access_mode, vector<string> schemas_to_load,
                                  PostgresIsolationLevel isolation_level, const string &secret_name,
                                  SecretStorageTable secret_storage_table_p, PostgresTextProtocolMode text_protocol_mode,
-                                 string connect_display_p)
-    : Catalog(db_p), attach_path(std::move(attach_path_p)), access_mode(access_mode), isolation_level(isolation_level),
-      text_protocol_mode(text_protocol_mode), schemas(*this, schemas_to_load),
+                                 PostgresRemoteMode remote_mode, string connect_display_p)
+    : Catalog(db_p), attach_path(std::move(attach_path_p)), credentials(std::move(credentials_p)),
+      access_mode(access_mode), isolation_level(isolation_level), text_protocol_mode(text_protocol_mode),
+      remote_mode(remote_mode), schemas(*this, schemas_to_load),
       connection_pool(make_shared_ptr<PostgresConnectionPool>(*this, ctx)),
       default_schema(schemas_to_load.size() > 0 ? Identifier(schemas_to_load[0]) : Identifier()),
       secret_storage_table(std::move(secret_storage_table_p)), connect_display(std::move(connect_display_p)),
@@ -492,7 +493,7 @@ PostgresCatalog::PostgresCatalog(ClientContext &ctx, AttachedDatabase &db_p, str
 	auto secret_entry = GetSecretEntry(ctx, secret_name);
 	this->rds_token_config = PostgresAws::ExtractTokenConfigFromSecret(ctx, secret_entry);
 	if (!rds_token_config.Enabled()) {
-		this->connection_string = CreateConnectionString(secret_entry, attach_path);
+		this->connection_string = CreateConnectionString(secret_entry, attach_path, credentials);
 	}
 
 	if (default_schema.empty()) {
@@ -524,7 +525,8 @@ unique_ptr<SecretEntry> PostgresCatalog::GetSecretEntry(ClientContext &ctx, cons
 	return secret_entry;
 }
 
-string PostgresCatalog::CreateConnectionString(optional_ptr<SecretEntry> secret_entry, const string &attach_path) {
+string PostgresCatalog::CreateConnectionString(optional_ptr<SecretEntry> secret_entry, const string &attach_path,
+                                               const string &credentials) {
 	string connection_string = attach_path;
 	bool user_specified_app_name = PostgresConnectionString::ContainsApplicationName(connection_string);
 	bool secret_has_app_name = false;
@@ -547,6 +549,9 @@ string PostgresCatalog::CreateConnectionString(optional_ptr<SecretEntry> secret_
 			if (!attach_path.empty()) {
 				throw BinderException("ATTACH path must be empty when 'URI' option is specified, was: \"%s\"",
 				                      attach_path);
+			}
+			if (!credentials.empty()) {
+				throw BinderException("ATTACH options cannot be specified when 'URI' option is specified");
 			}
 			string uri = uri_val.ToString();
 			bool uri_has_app_name = PostgresConnectionString::ContainsApplicationName(uri);
@@ -575,7 +580,7 @@ string PostgresCatalog::CreateConnectionString(optional_ptr<SecretEntry> secret_
 			secret_connection_info.push_back(' ');
 		}
 	}
-	connection_string = secret_connection_info + connection_string;
+	connection_string = secret_connection_info + credentials + connection_string;
 
 	return connection_string;
 }
@@ -600,7 +605,7 @@ string PostgresCatalog::GetConnectionString() {
 	if (expired) {
 		this->rds_token = PostgresAws::GenerateRdsAuthToken(GetAttached(), rds_token_config);
 		this->rds_token_last_refreshed = now;
-		this->connection_string = rds_token_config.base_connection_string +
+		this->connection_string = rds_token_config.base_connection_string + credentials +
 		                          "password=" + PostgresConnectionString::Escape(rds_token) + " " + attach_path;
 	}
 	return std::string(connection_string.data(), connection_string.length());

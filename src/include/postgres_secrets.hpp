@@ -16,6 +16,9 @@ namespace duckdb {
 
 struct PostgresSecrets {
 	static const std::vector<std::string> &ConnectionOptionNames();
+	static const identifier_set_t &RedactedOptionNames();
+
+	static const std::string &ResolveAlias(const std::string &input_name);
 
 	static SecretType CreateType();
 

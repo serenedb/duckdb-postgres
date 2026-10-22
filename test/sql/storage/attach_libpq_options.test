@@ -1,0 +1,28 @@
+# name: test/sql/storage/attach_libpq_options.test
+# description: Test the libpq keyword options of ATTACH where they cannot be used
+# group: [storage]
+
+require postgres_scanner
+
+statement error
+ATTACH 'postgresql://127.0.0.1/nope' AS d (TYPE POSTGRES, CONNECT_TIMEOUT 5)
+----
+Postgres attach option "connect_timeout" cannot be combined with a URI path
+
+statement error
+ATTACH 'postgres://127.0.0.1/nope' AS d (TYPE POSTGRES, PASSWORD 'hunter2')
+----
+Postgres attach option "password" cannot be combined with a URI path
+
+statement ok
+CREATE SECRET uri_secret (TYPE POSTGRES, URI 'postgresql://127.0.0.1/nope')
+
+statement error
+ATTACH '' AS d (TYPE POSTGRES, SECRET uri_secret, PASSWORD 'hunter2')
+----
+ATTACH options cannot be specified when 'URI' option is specified
+
+statement error
+ATTACH '' AS d (TYPE POSTGRES, SECRET uri_secret, PASSWORD 'hunter2')
+----
+<!REGEX>:.*hunter2.*

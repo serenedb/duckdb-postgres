@@ -57,6 +57,22 @@ sad
 happy
 NULL
 
+query I
+SELECT * FROM enums WHERE e = 'sad'
+----
+sad
+
+query I
+SELECT * FROM enums WHERE e IN ('sad', 'happy') ORDER BY e
+----
+sad
+happy
+
+query II
+EXPLAIN SELECT * FROM enums WHERE e IN ('sad', 'happy')
+----
+physical_plan	<REGEX>:.*FILTER.*e IN \('sad', 'happy'\).*POSTGRES_SCAN.*
+
 endloop
 
 statement ok

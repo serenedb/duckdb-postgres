@@ -692,6 +692,10 @@ DatabaseSize PostgresCatalog::GetDatabaseSize(ClientContext &context) {
 }
 
 void PostgresCatalog::InvalidateCacheEntry(ClientContext &context, const PostgresCacheInvalidation &invalidation) {
+	{
+		lock_guard<mutex> guard(describe_cache_lock);
+		describe_cache.clear();
+	}
 	auto &transaction = PostgresTransaction::Get(context, *this);
 	if (invalidation.type == CatalogType::SCHEMA_ENTRY) {
 		schemas.InvalidateEntry(invalidation.name);
@@ -710,6 +714,10 @@ void PostgresCatalog::InvalidateCacheEntry(ClientContext &context, const Postgre
 }
 
 void PostgresCatalog::ClearCache() {
+	{
+		lock_guard<mutex> guard(describe_cache_lock);
+		describe_cache.clear();
+	}
 	schemas.ClearEntries();
 }
 

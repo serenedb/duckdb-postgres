@@ -19,6 +19,8 @@ class PostgresFilterPushdown {
 public:
 	static bool CanPushExpressionDown(ClientContext &, const LogicalGet &, Expression &expr);
 
+	static TableFilterPushdown SupportsPushdownFilter(FunctionData &bind_data, idx_t column_id, TableFilter &filter);
+
 	static string TransformFilters(const vector<column_t> &column_ids, optional_ptr<TableFilterSet> filters,
 	                               const vector<string> &names, PostgresInstanceType instance_type);
 

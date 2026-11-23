@@ -26,6 +26,7 @@ static void PostgresPinConnection(DataChunk &args, ExpressionState &state, Vecto
 
 PostgresPinConnectionFunction::PostgresPinConnectionFunction()
     : ScalarFunction("postgres_pin_connection", {LogicalType::VARCHAR}, LogicalType::UBIGINT, PostgresPinConnection) {
+	required_capability = RoleCapability::Superuser;
 	SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
 	SetFallible();
 	SetVolatile();
@@ -57,6 +58,7 @@ static void PostgresClosePinnedConnection(DataChunk &args, ExpressionState &stat
 PostgresClosePinnedConnectionFunction::PostgresClosePinnedConnectionFunction()
     : ScalarFunction("postgres_close_pinned_connection", {LogicalType::VARCHAR, LogicalType::UBIGINT},
                      LogicalType::BOOLEAN, PostgresClosePinnedConnection) {
+	required_capability = RoleCapability::Superuser;
 	SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
 	SetFallible();
 	SetVolatile();

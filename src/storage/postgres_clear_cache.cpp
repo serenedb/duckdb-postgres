@@ -48,5 +48,6 @@ void PostgresClearCacheFunction::ClearCacheOnSetting(ClientContext &context, Set
 
 PostgresClearCacheFunction::PostgresClearCacheFunction()
     : TableFunction("postgres_clear_cache", {}, ClearCacheFunction, ClearCacheBind) {
+	required_capability = RoleCapability::Superuser;
 }
 } // namespace duckdb

@@ -162,6 +162,7 @@ static unique_ptr<FunctionData> ReadPostgresBinaryBind(ClientContext &context, T
                                                        vector<LogicalType> &return_types, vector<Identifier> &names) {
 	auto result = make_uniq<PostgresBinaryReadBindData>();
 	result->file_path = input.inputs[0].GetValue<string>();
+	context.CheckFileAccess(result->file_path, RoleCapability::ReadServerFiles);
 
 	if (!input.named_parameters.contains("columns")) {
 		throw BinderException("read_postgres_binary requires a 'columns' parameter, "

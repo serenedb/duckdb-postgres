@@ -115,8 +115,13 @@ unique_ptr<BaseSecret> PostgresSecrets::CreateFunction(ClientContext &context, C
 		}
 		result->secret_map[Identifier(name)] = named_param.second.ToString();
 	}
-	result->redact_keys = {"password", "sslpassword", "oauth_client_secret", "uri"};
+	result->redact_keys = RedactedOptionNames();
 	return std::move(result);
+}
+
+const identifier_set_t &PostgresSecrets::RedactedOptionNames() {
+	static const identifier_set_t names {"password", "sslpassword", "oauth_client_secret", "uri"};
+	return names;
 }
 
 void PostgresSecrets::SetSecretParameters(CreateSecretFunction &function) {

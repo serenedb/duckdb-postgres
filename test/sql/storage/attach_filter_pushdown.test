@@ -80,7 +80,7 @@ SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE col1 IN (41, 44)
 query II
 EXPLAIN SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE col1 IN (41, 44)
 ----
-physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*optional: \(col1 IN \(41, 44\)\).*
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter: col1 IN \(41, 44\).*
 
 # indirect reference
 

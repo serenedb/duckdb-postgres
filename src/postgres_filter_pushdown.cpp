@@ -1,4 +1,5 @@
 #include "postgres_filter_pushdown.hpp"
+#include "postgres_scanner.hpp"
 
 #include "duckdb/common/enum_util.hpp"
 #include "duckdb/common/string_util.hpp"
@@ -36,6 +37,20 @@ bool PostgresFilterPushdown::CanPushExpressionDown(ClientContext &, const Logica
 	auto config = CreatePostgresConfig();
 	string filter = FilterPushdown::TransformFilterExpression(config, "dummy", expr);
 	return !filter.empty();
+}
+
+TableFilterPushdown PostgresFilterPushdown::SupportsPushdownFilter(FunctionData &bind_data, idx_t column_id,
+                                                                   TableFilter &filter) {
+	using namespace dbconnector;
+	if (IsVirtualColumn(column_id) || table_scan::FilterUtil::IsInternalFilter(filter)) {
+		return TableFilterPushdown::BeforeLimit;
+	}
+	auto config = CreatePostgresConfig();
+	auto &names = bind_data.Cast<PostgresBindData>().names;
+	if (table_scan::FilterPushdown::TransformFilter(config, names[column_id], filter, column_id).empty()) {
+		return TableFilterPushdown::Reject;
+	}
+	return TableFilterPushdown::BeforeLimit;
 }
 
 namespace {

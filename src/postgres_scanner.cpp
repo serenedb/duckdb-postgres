@@ -902,6 +902,7 @@ PostgresScanFunctionFilterPushdown::PostgresScanFunctionFilterPushdown()
 	get_lookup_function = PostgresScanGetLookupFunction;
 	projection_pushdown = true;
 	filter_pushdown = true;
+	supports_pushdown_filter = PostgresFilterPushdown::SupportsPushdownFilter;
 	global_initialization = TableFunctionInitialization::INITIALIZE_ON_SCHEDULE;
 }
 

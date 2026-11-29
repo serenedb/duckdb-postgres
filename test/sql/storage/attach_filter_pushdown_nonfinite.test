@@ -27,7 +27,7 @@ SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col1 IN ('
 query II
 EXPLAIN SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col1 IN ('inf'::FLOAT, 'nan'::FLOAT, 41.0::FLOAT)
 ----
-physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*\(col1 IN \('inf'::FLOAT, 'nan'::FLOAT, 41\)\).*
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*col1 IN \('inf'::FLOAT, 'nan'::FLOAT, 41\).*
 
 query I
 SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col1 IN ('inf'::FLOAT, 'nan'::FLOAT)
@@ -37,7 +37,7 @@ SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col1 IN ('
 query II
 EXPLAIN SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col1 IN ('inf'::FLOAT, 'nan'::FLOAT)
 ----
-physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*\(col1 IN \('inf'::FLOAT, 'nan'::FLOAT\)\).*
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*col1 IN \('inf'::FLOAT, 'nan'::FLOAT\).*
 
 # DOUBLE
 
@@ -49,7 +49,7 @@ SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col2 IN ('
 query II
 EXPLAIN SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col2 IN ('inf'::DOUBLE, 'nan'::DOUBLE, 42.0::DOUBLE)
 ----
-physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*\(col2 IN \(1e1000, 'nan'::DOUBLE, 42\)\).*
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*col2 IN \(1e1000, 'nan'::DOUBLE, 42\).*
 
 query I
 SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col2 IN ('inf'::DOUBLE, 'nan'::DOUBLE)
@@ -59,7 +59,7 @@ SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col2 IN ('
 query II
 EXPLAIN SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col2 IN ('inf'::DOUBLE, 'nan'::DOUBLE)
 ----
-physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*\(col2 IN \(1e1000, 'nan'::DOUBLE\)\).*
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*col2 IN \(1e1000, 'nan'::DOUBLE\).*
 
 # DATE
 
@@ -71,7 +71,7 @@ SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col3 IN ('
 query II
 EXPLAIN SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col3 IN ('inf'::DATE, '2020-12-31'::DATE)
 ----
-physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*\(col3 IN \('infinity'::DATE, '2020-12-31'::DATE\)\).*
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*col3 IN \('infinity'::DATE, '2020-12-31'::DATE\).*
 
 query I
 SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col3 IN ('inf'::DATE)
@@ -93,7 +93,7 @@ SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col4 IN ('
 query II
 EXPLAIN SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col4 IN ('inf'::TIMESTAMP, '2020-12-31 23:59:59'::TIMESTAMP)
 ----
-physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*\(col4 IN \('infinity'::TIMESTAMP, '2020-12-31 23:59:59'::TIMESTAMP\)\).*
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*col4 IN \('infinity'::TIMESTAMP, '2020-12-31 23:59:59'::TIMESTAMP\).*
 
 query I
 SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col4 IN ('inf'::TIMESTAMP)

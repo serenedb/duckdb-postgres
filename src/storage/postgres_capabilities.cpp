@@ -350,8 +350,7 @@ bool PostgresCapabilities::SupportsFunction(const FunctionExpression &func) {
 	// Scalar functions that can be pushed into Postgres - either because name and semantics are
 	// identical, or because PostgresSQLWriter rewrites them during serialization:
 	//   "/"            - DuckDB's division always yields a DOUBLE, serialized with a float8 cast
-	//   "~~"/"!~~"     - [NOT] LIKE, serialized with an empty ESCAPE clause (Postgres' default escape
-	//                    character is backslash, DuckDB's LIKE has no default escape character)
+	//   "//"           - an integer division for integers and the division of "/" for other numbers
 	//   "len"          - serialized as length
 	//   "strlen"       - serialized as octet_length
 	//   "instr"/"position" - serialized as strpos
@@ -359,7 +358,6 @@ bool PostgresCapabilities::SupportsFunction(const FunctionExpression &func) {
 	//   "ifnull"       - serialized as coalesce
 	//   "year"/"month"/... - serialized as CAST(EXTRACT(<part> FROM x) AS BIGINT)
 	// Excluded (verified mismatches that cannot be fixed by rewriting):
-	//   "//"           - DuckDB's integer division on doubles does not floor
 	//   "sqrt"/"ln"/"log"/"log2"/"log10"/"asin"/"acos"/"exp"/"pow"/"power"/"cot" - Postgres raises
 	//                    errors on domain / range errors where DuckDB yields nan / inf
 	//   "round"        - Postgres rounds doubles half-to-even, DuckDB half away from zero
@@ -371,6 +369,7 @@ bool PostgresCapabilities::SupportsFunction(const FunctionExpression &func) {
 	    "-",
 	    "*",
 	    "/",
+	    "//",
 	    "%",
 	    "||",
 	    "~~",
@@ -1575,6 +1574,7 @@ bool PostgresCapabilities::SupportsPushdown(const QueryNode &node) {
 //! and can therefore not be part of statements that cannot be executed locally instead
 static bool PostgresIsTypeDependentFunction(const string &name) {
 	static const case_insensitive_set_t TYPE_DEPENDENT_FUNCTIONS = {"/",
+	                                                                "//",
 	                                                                "%",
 	                                                                "||",
 	                                                                "length",

@@ -1295,28 +1295,60 @@ string PostgresSQLWriter::WriteRound(const vector<FunctionArgument> &children, b
 	return "(" + rounded + (precision > 0 ? " / " : " * ") + modifier + ")";
 }
 
-//! DuckDB's division of numbers is a DOUBLE division (Postgres performs integer division on integers) - and
-//! dividing by zero yields inf / NaN where Postgres raises an error
-bool PostgresSQLWriter::HasDefaultDivisionSemantics() {
-	Value ieee_floating_point_ops;
-	if (context.TryGetCurrentSetting("ieee_floating_point_ops", ieee_floating_point_ops) &&
-	    !ieee_floating_point_ops.IsNull() && !BooleanValue::Get(ieee_floating_point_ops)) {
-		return false;
-	}
-	Value error_on_division_by_zero;
-	if (context.TryGetCurrentSetting("error_on_division_by_zero", error_on_division_by_zero) &&
-	    !error_on_division_by_zero.IsNull() && !BooleanValue::Get(error_on_division_by_zero)) {
-		return false;
-	}
-	return true;
+//! Without ieee_floating_point_ops, operations raise an error where they yield inf / NaN otherwise, like in Postgres
+bool PostgresSQLWriter::HasIEEEFloatingPointOps() {
+	return Settings::Get<IeeeFloatingPointOpsSetting>(context);
 }
 
-string PostgresSQLWriter::WriteDivision(const ParsedExpression &left, const ParsedExpression &right) {
-	if (!HasDefaultDivisionSemantics()) {
-		throw PostgresPushdownNotSupported("non-default division semantics");
+bool PostgresSQLWriter::HasErrorOnDivisionByZero() {
+	return Settings::Get<ErrorOnDivisionByZeroSetting>(context);
+}
+
+//! DuckDB's "//" divides integers like Postgres' "/", and other numbers like DuckDB's "/"
+string PostgresSQLWriter::WriteIntegerDivision(const FunctionExpression &func) {
+	auto &left = func.GetArguments()[0].GetExpression();
+	auto &right = func.GetArguments()[1].GetExpression();
+	const auto left_type = InferType(left);
+	const auto right_type = InferType(right);
+	if (!PostgresIsNumericType(left_type) || !PostgresIsNumericType(right_type)) {
+		throw PostgresPushdownNotSupported("unsupported division");
 	}
+	const auto type = InferType(func);
+	if (type.id() == LogicalTypeId::DOUBLE) {
+		return WriteDivision(left, right);
+	}
+	if (!HasErrorOnDivisionByZero()) {
+		throw PostgresPushdownNotSupported("a division by zero yields NULL");
+	}
+	switch (type.id()) {
+	case LogicalTypeId::SMALLINT:
+	case LogicalTypeId::INTEGER:
+	case LogicalTypeId::BIGINT:
+		return "(" + WriteCast(left, type) + " / " + WriteCast(right, type) + ")";
+	case LogicalTypeId::HUGEINT:
+		return "div(CAST(" + WriteExpression(left) + " AS NUMERIC), CAST(" + WriteExpression(right) + " AS NUMERIC))";
+	case LogicalTypeId::FLOAT:
+		if (!HasIEEEFloatingPointOps()) {
+			return "(" + WriteCast(left, type) + " / " + WriteCast(right, type) + ")";
+		}
+		break;
+	default:
+		break;
+	}
+	throw PostgresPushdownNotSupported("unsupported division");
+}
+
+//! DuckDB's division of numbers is a DOUBLE division (Postgres performs integer division on integers)
+string PostgresSQLWriter::WriteDivision(const ParsedExpression &left, const ParsedExpression &right) {
 	auto x = PostgresFloat8(WriteExpression(left));
 	auto y = WriteExpression(right);
+	if (!HasIEEEFloatingPointOps()) {
+		if (!HasErrorOnDivisionByZero()) {
+			throw PostgresPushdownNotSupported("a division by zero yields NULL");
+		}
+		return "(" + x + " / " + PostgresFloat8(y) + ")";
+	}
+	// dividing by zero yields inf / NaN where Postgres raises an error
 	Value value;
 	if (PostgresCapabilities::TryGetConstantValue(right, value)) {
 		auto double_value = value.DefaultTryCastAs(LogicalType::DOUBLE);
@@ -1368,8 +1400,8 @@ bool PostgresSQLWriter::TryWriteSpecialFunction(const string &name, const vector
 	}
 	if (name == "~~*" || name == "!~~*") {
 		require_types(is_string);
-		result = "(" + WriteExpression(arg(0)) + (name == "~~*" ? " ILIKE " : " NOT ILIKE ") + WriteExpression(arg(1)) +
-		         " ESCAPE '')";
+		result =
+		    "(" + WriteExpression(arg(0)) + (name == "~~*" ? " ILIKE " : " NOT ILIKE ") + WriteExpression(arg(1)) + ")";
 		return true;
 	}
 	if (name == "contains") {
@@ -1429,17 +1461,26 @@ bool PostgresSQLWriter::TryWriteSpecialFunction(const string &name, const vector
 	}
 	if (name == "sqrt") {
 		require_types(is_number);
-		// Postgres raises an error where DuckDB yields NaN
 		auto x = PostgresFloat8(WriteExpression(arg(0)));
+		if (!HasIEEEFloatingPointOps()) {
+			result = "sqrt(" + x + ")";
+			return true;
+		}
+		// Postgres raises an error where DuckDB yields NaN
 		result = "(CASE WHEN " + x + " < 0 THEN CAST('NaN' AS DOUBLE PRECISION) ELSE sqrt(" + x + ") END)";
 		return true;
 	}
 	if (name == "ln" || ((name == "log" || name == "log10") && children.size() == 1)) {
 		require_types(is_number);
-		// Postgres raises an error where DuckDB yields -inf / NaN
 		auto x = PostgresFloat8(WriteExpression(arg(0)));
+		auto logarithm = (name == "ln" ? "ln(" : "log(") + x + ")";
+		if (!HasIEEEFloatingPointOps()) {
+			result = logarithm;
+			return true;
+		}
+		// Postgres raises an error where DuckDB yields -inf / NaN
 		result = "(CASE WHEN " + x + " = 0 THEN CAST('-Infinity' AS DOUBLE PRECISION) WHEN " + x +
-		         " < 0 THEN CAST('NaN' AS DOUBLE PRECISION) ELSE " + (name == "ln" ? "ln(" : "log(") + x + ") END)";
+		         " < 0 THEN CAST('NaN' AS DOUBLE PRECISION) ELSE " + logarithm + " END)";
 		return true;
 	}
 	if (name == "log") {
@@ -1448,8 +1489,12 @@ bool PostgresSQLWriter::TryWriteSpecialFunction(const string &name, const vector
 	}
 	if (name == "exp") {
 		require_types(is_number);
-		// Postgres raises an error on underflow / overflow where DuckDB yields 0 / inf
 		auto x = PostgresFloat8(WriteExpression(arg(0)));
+		if (!HasIEEEFloatingPointOps()) {
+			result = "exp(" + x + ")";
+			return true;
+		}
+		// Postgres raises an error on underflow / overflow where DuckDB yields 0 / inf
 		result = "(CASE WHEN " + x + " < -745.2 THEN CAST(0 AS DOUBLE PRECISION) WHEN " + x + " > 709.79 AND " + x +
 		         " <> 'NaN' THEN CAST('Infinity' AS DOUBLE PRECISION) ELSE exp(" + x + ") END)";
 		return true;
@@ -1458,6 +1503,10 @@ bool PostgresSQLWriter::TryWriteSpecialFunction(const string &name, const vector
 		require_types(is_number);
 		auto x = PostgresFloat8(WriteExpression(arg(0)));
 		auto y = PostgresFloat8(WriteExpression(arg(1)));
+		if (!HasIEEEFloatingPointOps()) {
+			result = "power(" + x + ", " + y + ")";
+			return true;
+		}
 		// Postgres raises an error where DuckDB yields inf / NaN
 		// (C's pow(-inf, y) is inf for a positive and 0 for a negative non-integer y)
 		auto fractional = y + " <> trunc(" + y + ")";
@@ -2042,11 +2091,12 @@ string PostgresSQLWriter::WriteFunction(const FunctionExpression &func) {
 		return special_result;
 	}
 	if (name == "~~" || name == "!~~") {
-		// [NOT] LIKE - DuckDB's LIKE has no default escape character, while Postgres' default
-		// escape character is backslash; disable it with an empty ESCAPE clause
 		D_ASSERT(children.size() == 2);
 		return "(" + WriteStringOperand(children[0].GetExpression()) + (name == "~~" ? " LIKE " : " NOT LIKE ") +
-		       WriteStringOperand(children[1].GetExpression()) + " ESCAPE '')";
+		       WriteStringOperand(children[1].GetExpression()) + ")";
+	}
+	if (name == "//") {
+		return WriteIntegerDivision(func);
 	}
 	static const case_insensitive_set_t OPERATOR_NAMES = {"+", "-", "*", "/", "%", "||"};
 	if (func.IsOperator() || OPERATOR_NAMES.count(name) > 0) {
@@ -2066,8 +2116,8 @@ string PostgresSQLWriter::WriteFunction(const FunctionExpression &func) {
 					return WriteDivision(left_expr, right_expr);
 				}
 				if (name == "%") {
-					if (!HasDefaultDivisionSemantics()) {
-						throw PostgresPushdownNotSupported("non-default division semantics");
+					if (!HasErrorOnDivisionByZero()) {
+						throw PostgresPushdownNotSupported("a division by zero yields NULL");
 					}
 					// Postgres has no modulo for floating point numbers
 					auto is_exact = [](const LogicalType &type) {

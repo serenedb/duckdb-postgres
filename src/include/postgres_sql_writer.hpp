@@ -200,7 +200,9 @@ private:
 	string WriteDateDiff(const string &part, const ParsedExpression &start, const ParsedExpression &end);
 	string WriteRound(const vector<FunctionArgument> &children, bool half_even);
 	string WriteDivision(const ParsedExpression &left, const ParsedExpression &right);
-	bool HasDefaultDivisionSemantics();
+	string WriteIntegerDivision(const FunctionExpression &func);
+	bool HasIEEEFloatingPointOps();
+	bool HasErrorOnDivisionByZero();
 	string WriteFrameOffset(const WindowExpression &window, const ParsedExpression &offset, const string &mode);
 	string WriteWindow(const WindowExpression &window);
 	string WriteOperator(const OperatorExpression &op);
@@ -209,9 +211,9 @@ private:
 	string WriteColumnRef(const ColumnRefExpression &column_ref);
 	string WriteConstant(const Value &value);
 	string WriteType(const LogicalType &type);
+	LogicalType ResolveType(const TypeExpression &type_expr);
 	string WriteIdentifier(const Identifier &identifier);
 	string WriteIdentifier(const string &identifier);
-	LogicalType ResolveType(const TypeExpression &type_expr);
 
 private:
 	ClientContext &context;

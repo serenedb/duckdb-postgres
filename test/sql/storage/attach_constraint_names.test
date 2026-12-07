@@ -1,0 +1,30 @@
+# name: test/sql/storage/attach_constraint_names.test
+# description: CREATE TABLE in an attached Postgres keeps the names given to its constraints
+# group: [storage]
+
+require postgres_scanner
+
+require-env POSTGRES_TEST_DATABASE_AVAILABLE
+
+statement ok
+ATTACH 'dbname=postgresscanner' AS s1 (TYPE POSTGRES)
+
+statement ok
+CREATE OR REPLACE TABLE s1.named_constraints(i INTEGER CONSTRAINT i_key PRIMARY KEY, j INTEGER CONSTRAINT j_positive CHECK (j > 0), k INTEGER CONSTRAINT k_once UNIQUE, l INTEGER UNIQUE, m INTEGER, n INTEGER, CONSTRAINT "M and N" UNIQUE (m, n))
+
+query II
+SELECT conname, contype FROM postgres_query('s1', 'SELECT conname, contype::text FROM pg_constraint WHERE conrelid = ''public.named_constraints''::regclass AND contype <> ''n'' ORDER BY conname COLLATE "C"')
+----
+M and N	u
+i_key	p
+j_positive	c
+k_once	u
+named_constraints_l_key	u
+
+statement error
+INSERT INTO s1.named_constraints VALUES (1, -1, 1, 1, 1, 1)
+----
+j_positive
+
+statement ok
+DROP TABLE s1.named_constraints

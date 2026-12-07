@@ -383,31 +383,40 @@ optional_ptr<CatalogEntry> PostgresTableSet::ReloadEntry(ClientContext &context,
 }
 
 // FIXME - this is almost entirely copied from TableCatalogEntry::ColumnsToSQL - should be unified
-string PostgresColumnsToSQL(const ColumnList &columns, const vector<unique_ptr<Constraint>> &constraints) {
+string PostgresColumnsToSQL(const ColumnList &columns, const vector<unique_ptr<Constraint>> &constraints,
+                            const Identifier &table) {
 	std::stringstream ss;
 
 	ss << "(";
 
+	const auto written_name = [&](const Constraint &constraint) {
+		auto &name = constraint.constraint_name;
+		if (name.empty() || name == TableCatalogEntry::DefaultConstraintName(table, columns, constraint)) {
+			return string();
+		}
+		return "CONSTRAINT " + PostgresUtils::WriteIdentifier(name) + " ";
+	};
+
 	// find all columns that have NOT NULL specified, but are NOT primary key
 	// columns
-	logical_index_set_t not_null_columns;
-	logical_index_set_t unique_columns;
-	logical_index_set_t pk_columns;
+	logical_index_map_t<string> not_null_columns;
+	logical_index_map_t<vector<string>> unique_columns;
+	logical_index_map_t<vector<string>> pk_columns;
 	unordered_set<string> multi_key_pks;
 	vector<string> extra_constraints;
 	for (auto &constraint : constraints) {
 		if (constraint->type == ConstraintType::NOT_NULL) {
 			auto &not_null = constraint->Cast<NotNullConstraint>();
-			not_null_columns.insert(not_null.index);
+			not_null_columns[not_null.index] = written_name(*constraint);
 		} else if (constraint->type == ConstraintType::UNIQUE) {
 			auto &pk = constraint->Cast<UniqueConstraint>();
 			vector<Identifier> constraint_columns = pk.columns;
 			if (pk.index.index != DConstants::INVALID_INDEX) {
 				// no columns specified: single column constraint
 				if (pk.is_primary_key) {
-					pk_columns.insert(pk.index);
+					pk_columns[pk.index].push_back(written_name(*constraint));
 				} else {
-					unique_columns.insert(pk.index);
+					unique_columns[pk.index].push_back(written_name(*constraint));
 				}
 			} else {
 				// multi-column constraint, this constraint needs to go at the end after
@@ -418,7 +427,7 @@ string PostgresColumnsToSQL(const ColumnList &columns, const vector<unique_ptr<C
 						multi_key_pks.insert(col.GetIdentifierName());
 					}
 				}
-				string base = pk.is_primary_key ? "PRIMARY KEY(" : "UNIQUE(";
+				string base = written_name(*constraint) + (pk.is_primary_key ? "PRIMARY KEY(" : "UNIQUE(");
 				for (idx_t i = 0; i < pk.columns.size(); i++) {
 					if (i > 0) {
 						base += ", ";
@@ -431,10 +440,10 @@ string PostgresColumnsToSQL(const ColumnList &columns, const vector<unique_ptr<C
 			auto &fk = constraint->Cast<ForeignKeyConstraint>();
 			if (fk.info.type == ForeignKeyType::FK_TYPE_FOREIGN_KEY_TABLE ||
 			    fk.info.type == ForeignKeyType::FK_TYPE_SELF_REFERENCE_TABLE) {
-				extra_constraints.push_back(constraint->ToString());
+				extra_constraints.push_back(written_name(*constraint) + constraint->ToString());
 			}
 		} else {
-			extra_constraints.push_back(constraint->ToString());
+			extra_constraints.push_back(written_name(*constraint) + constraint->ToString());
 		}
 	}
 
@@ -444,21 +453,26 @@ string PostgresColumnsToSQL(const ColumnList &columns, const vector<unique_ptr<C
 		}
 		ss << PostgresUtils::WriteIdentifier(column.Name().GetIdentifierName()) << " ";
 		ss << PostgresUtils::TypeToString(column.Type());
-		bool not_null = not_null_columns.find(column.Logical()) != not_null_columns.end();
+		auto not_null = not_null_columns.find(column.Logical());
 		bool is_single_key_pk = pk_columns.find(column.Logical()) != pk_columns.end();
 		bool is_multi_key_pk = multi_key_pks.find(column.Name().GetIdentifierName()) != multi_key_pks.end();
 		bool is_unique = unique_columns.find(column.Logical()) != unique_columns.end();
-		if (not_null && !is_single_key_pk && !is_multi_key_pk) {
-			// NOT NULL but not a primary key column
-			ss << " NOT NULL";
+		if (not_null != not_null_columns.end() &&
+		    (!not_null->second.empty() || (!is_single_key_pk && !is_multi_key_pk))) {
+			// NOT NULL but not a primary key column, or one with its own name
+			ss << " " << not_null->second << "NOT NULL";
 		}
 		if (is_single_key_pk) {
 			// single column pk: insert constraint here
-			ss << " PRIMARY KEY";
+			for (auto &name : pk_columns.at(column.Logical())) {
+				ss << " " << name << "PRIMARY KEY";
+			}
 		}
 		if (is_unique) {
 			// single column unique: insert constraint here
-			ss << " UNIQUE";
+			for (auto &name : unique_columns.at(column.Logical())) {
+				ss << " " << name << "UNIQUE";
+			}
 		}
 		if (column.Generated()) {
 			ss << " GENERATED ALWAYS AS(" << column.GeneratedExpression().ToString() << ")";
@@ -492,7 +506,7 @@ string GetPostgresCreateTable(CreateTableInfo &info) {
 		ss << ".";
 	}
 	ss << PostgresUtils::WriteIdentifier(info.GetTableName().GetIdentifierName());
-	ss << PostgresColumnsToSQL(info.columns, info.constraints);
+	ss << PostgresColumnsToSQL(info.columns, info.constraints, info.GetTableName());
 	ss << ";";
 	return ss.str();
 }

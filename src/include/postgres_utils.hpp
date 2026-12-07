@@ -107,6 +107,9 @@ enum class PostgresConnectCheck { THROW_ON_CONNECTION_BAD, RETURN_ON_CONNECTION_
 
 class PostgresUtils {
 public:
+	//! The widest NUMERIC that can be declared
+	static constexpr uint32_t MAX_NUMERIC_PRECISION = 1000;
+
 	static PGconn *PGConnect(const string &dsn, const string &attach_path);
 	//! The error message of a failed result (or of the connection if there is no result) - without the excerpt
 	//! of the query that libpq adds for errors with a position, as the query can contain the values of filters

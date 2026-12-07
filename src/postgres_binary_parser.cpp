@@ -1,5 +1,6 @@
 #include "postgres_binary_parser.hpp"
 #include "duckdb/common/operator/cast_operators.hpp"
+#include "duckdb/common/types/bignum_decimal.hpp"
 #include "duckdb/common/types/geometry.hpp"
 
 #include "duckdb/common/vector/flat_vector.hpp"
@@ -98,19 +99,10 @@ PostgresDecimalConfig PostgresBinaryParser::ReadDecimalConfig() {
 	return config;
 }
 
-PostgresDecimal<double> PostgresBinaryParser::ReadDecimalAsDouble() {
-	const auto config = ReadDecimalConfig();
-	if (config.sign == NUMERIC_NAN || config.sign == NUMERIC_PINF || config.sign == NUMERIC_NINF) {
-		return PostgresDecimal<double>(NonFiniteDecimalKindFromSign(config.sign));
-	}
-	if (config.ndigits == 0) {
-		return PostgresDecimal<double>(0);
-	}
-
+string PostgresBinaryParser::ReadDecimalText(const PostgresDecimalConfig &config) {
 	// A scientific exponent avoids expanding implicit zero groups or applying the display scale.
 	const auto exponent = (int32_t(config.weight) + 1 - int32_t(config.ndigits)) * DEC_DIGITS;
 	const auto exponent_text = std::to_string(exponent);
-	// Preserve the base-10000 digits and round only once when converting to DOUBLE.
 	string text;
 	text.reserve(idx_t(config.ndigits) * DEC_DIGITS + exponent_text.size() + 1 + config.is_negative);
 	if (config.is_negative) {
@@ -128,11 +120,38 @@ PostgresDecimal<double> PostgresBinaryParser::ReadDecimalAsDouble() {
 	}
 	text.push_back('e');
 	text += exponent_text;
+	return text;
+}
+
+PostgresDecimal<double> PostgresBinaryParser::ReadDecimalAsDouble() {
+	const auto config = ReadDecimalConfig();
+	if (config.sign == NUMERIC_NAN || config.sign == NUMERIC_PINF || config.sign == NUMERIC_NINF) {
+		return PostgresDecimal<double>(NonFiniteDecimalKindFromSign(config.sign));
+	}
+	if (config.ndigits == 0) {
+		return PostgresDecimal<double>(0);
+	}
+	// Preserve the base-10000 digits and round only once when converting to DOUBLE.
+	const auto text = ReadDecimalText(config);
 	double result = 0;
 	if (!TryCast::Operation(string_t(text), result, false)) {
 		throw InvalidInputException("Could not convert Postgres numeric to DOUBLE");
 	}
 	return PostgresDecimal<double>(result);
+}
+
+PostgresDecimal<string> PostgresBinaryParser::ReadWideDecimal(const LogicalType &type) {
+	const auto config = ReadDecimalConfig();
+	if (config.sign == NUMERIC_NAN || config.sign == NUMERIC_PINF || config.sign == NUMERIC_NINF) {
+		return PostgresDecimal<string>(NonFiniteDecimalKindFromSign(config.sign));
+	}
+	const auto text = config.ndigits == 0 ? string("0") : ReadDecimalText(config);
+	string result;
+	if (!DecimalHelper<bignum_t>::TryParse(text.c_str(), text.size(), DecimalType::GetWidth(type),
+	                                       DecimalType::GetScale(type), result)) {
+		throw InvalidInputException("Could not convert Postgres numeric to %s", type.ToString());
+	}
+	return PostgresDecimal<string>(std::move(result));
 }
 
 void PostgresBinaryParser::ReadGeometry(const LogicalType &type, const PostgresType &postgres_type, Vector &out_vec,
@@ -349,6 +368,14 @@ void PostgresBinaryParser::ParseValue(const LogicalType &type, const PostgresTyp
 			}
 			break;
 		}
+		case PhysicalType::VARCHAR: {
+			auto dec = ReadWideDecimal(type);
+			if (!CheckDecimalKindSetNull(out_vec, output_offset, dec.kind)) {
+				FlatVector::GetDataMutable<string_t>(out_vec)[output_offset] =
+				    DecimalHelper<bignum_t>::Store(out_vec, dec.value).data;
+			}
+			break;
+		}
 		default:
 			throw InvalidInputException("Unsupported decimal storage type");
 		}
@@ -549,7 +576,8 @@ bool PostgresBinaryParser::CheckDecimalKindSetNull(Vector &out_vec, idx_t output
 	}
 	if (!type_config.numeric_nan_as_null) {
 		string kind_str = NonFiniteDecimalKindToString(dec_kind);
-		throw InvalidInputException("Unsupported NUMERIC value: %s", kind_str);
+		throw InvalidInputException(
+		    "Unsupported NUMERIC value: %s (set pg_numeric_nan_as_null = true to read it as NULL)", kind_str);
 	}
 	FlatVector::SetNull(out_vec, output_offset, true);
 	return true;

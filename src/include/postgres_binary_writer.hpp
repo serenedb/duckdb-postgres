@@ -10,6 +10,7 @@
 
 #include "duckdb.hpp"
 #include "duckdb/common/operator/subtract.hpp"
+#include "duckdb/common/types/bignum_decimal.hpp"
 #include "duckdb/common/types/interval.hpp"
 #include "duckdb/common/types/geometry_crs.hpp"
 #include "duckdb/common/serializer/memory_stream.hpp"
@@ -212,6 +213,41 @@ public:
 		}
 	}
 
+	void WriteWideDecimal(const bignum_t &value, uint32_t width, uint32_t scale) {
+		auto digits = DecimalHelper<bignum_t>::ToString(value, width, scale);
+		const bool negative = digits[0] == '-';
+		auto integral_length = digits.size() - negative;
+		if (scale > 0) {
+			integral_length -= scale + 1;
+			digits.erase(negative + integral_length, 1);
+		}
+		digits.erase(0, negative);
+		if (integral_length == 1 && digits[0] == '0') {
+			integral_length = 0;
+			digits.erase(0, 1);
+		}
+		const auto padding = (DEC_DIGITS - integral_length % DEC_DIGITS) % DEC_DIGITS;
+		digits.insert(0, padding, '0');
+		digits.append((DEC_DIGITS - digits.size() % DEC_DIGITS) % DEC_DIGITS, '0');
+		const auto ndigits = digits.size() / DEC_DIGITS;
+		const auto weight = int64_t((integral_length + padding) / DEC_DIGITS) - 1;
+		if (scale > NUMERIC_DSCALE_MASK || weight > NumericLimits<int16_t>::Maximum()) {
+			throw InvalidInputException("A value of DECIMAL(%d,%d) overflows Postgres' NUMERIC", width, scale);
+		}
+		WriteRawInteger<int32_t>(NumericCast<int32_t>(sizeof(uint16_t) * (4 + ndigits)));
+		WriteRawInteger<uint16_t>(UnsafeNumericCast<uint16_t>(ndigits));
+		WriteRawInteger<int16_t>(UnsafeNumericCast<int16_t>(weight));
+		WriteRawInteger<uint16_t>(negative ? NUMERIC_NEG : NUMERIC_POS);
+		WriteRawInteger<uint16_t>(UnsafeNumericCast<uint16_t>(scale));
+		for (idx_t i = 0; i < digits.size(); i += DEC_DIGITS) {
+			uint16_t digit = 0;
+			for (idx_t k = 0; k < DEC_DIGITS; k++) {
+				digit = UnsafeNumericCast<uint16_t>(digit * 10 + (digits[i + k] - '0'));
+			}
+			WriteRawInteger<uint16_t>(digit);
+		}
+	}
+
 	void WriteRawBlob(string_t value) {
 		auto str_size = value.GetSize();
 		auto str_data = value.GetData();
@@ -355,6 +391,9 @@ public:
 				break;
 			case PhysicalType::INT128:
 				WriteDecimal<hugeint_t, DecimalConversionHugeint>(FlatVector::GetData<hugeint_t>(col)[r], scale);
+				break;
+			case PhysicalType::VARCHAR:
+				WriteWideDecimal(FlatVector::GetData<bignum_t>(col)[r], DecimalType::GetWidth(type), scale);
 				break;
 			default:
 				throw InternalException("Unsupported type for decimal");

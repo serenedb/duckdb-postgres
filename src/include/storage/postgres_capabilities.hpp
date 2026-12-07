@@ -55,8 +55,10 @@ public:
 	}
 
 	//! Resolve a cast target / column type expression against the built-in DuckDB types,
-	//! returns LogicalTypeId::INVALID for types that are not built-in
+	//! returns LogicalTypeId::INVALID for types that are not built-in, and a DECIMAL without width and scale when the
+	//! session decides them
 	static LogicalType ResolveType(const TypeExpression &type_expr);
+	static bool IsDefaultDecimal(const LogicalType &type);
 	//! Constant INTERVAL values are represented as add(add(to_months(m), to_days(d)), to_microseconds(us)) -
 	//! recognize this representation
 	static bool TryGetIntervalLiteral(const ParsedExpression &expr, interval_t &result);

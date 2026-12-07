@@ -7,6 +7,7 @@
 #include "duckdb/common/types/timestamp.hpp"
 #include "duckdb/function/scalar_function.hpp"
 #include "duckdb/main/extension/extension_loader.hpp"
+#include "postgres_utils.hpp"
 
 // DuckLake keeps the min/max stats of a data file as DuckDB text. On Postgres it prunes files on the server, so it
 // compares a filter constant with the stats bounds in Postgres SQL, which these functions write. A NULL result means
@@ -114,7 +115,7 @@ string GetPostgresStatsType(const LogicalType &type) {
 	case LogicalTypeId::TIMESTAMP_TZ_NS:
 		return "TIMESTAMPTZ";
 	case LogicalTypeId::DECIMAL:
-		return type.ToString();
+		return DecimalType::GetWidth(type) > PostgresUtils::MAX_NUMERIC_PRECISION ? string() : type.ToString();
 	default:
 		return string();
 	}

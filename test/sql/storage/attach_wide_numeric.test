@@ -1,0 +1,132 @@
+# name: test/sql/storage/attach_wide_numeric.test
+# description: Test NUMERIC columns of every precision and scale as their exact DECIMAL
+# group: [storage]
+
+require postgres_scanner
+
+require-env POSTGRES_TEST_DATABASE_AVAILABLE
+
+statement ok
+ATTACH 'dbname=postgresscanner' AS s (TYPE POSTGRES)
+
+statement ok
+CALL postgres_execute('s', 'DROP TABLE IF EXISTS wide_numerics, wide_numeric_products, wide_numeric_inserts')
+
+statement ok
+CALL postgres_execute('s', 'CREATE TABLE wide_numerics(id INTEGER, n NUMERIC(50,10), l NUMERIC(40,2)[], a NUMERIC(20,4), b NUMERIC(20,4))')
+
+statement ok
+CALL postgres_execute('s', 'INSERT INTO wide_numerics VALUES
+    (1, 1234567890123456789012345678901234567890.0123456789, ARRAY[12345678901234567890123456789012345678.91, NULL], 1234567890123456.7891, 9876543210987654.3211),
+    (2, -0.0000000001, ARRAY[-0.01], -0.0001, 0.0001),
+    (3, 0, ARRAY[]::NUMERIC[], 0, 1),
+    (4, 100000000, ARRAY[10000.00], 10000, 10000),
+    (5, NULL, NULL, NULL, 1)')
+
+foreach query_mode COPY_BINARY PLAIN_QUERY_BINARY PLAIN_QUERY_TEXT
+
+statement ok
+SET pg_query_mode = '{query_mode}'
+
+query IIII
+SELECT id, typeof(n), n, l FROM s.wide_numerics ORDER BY id
+----
+1	DECIMAL(50,10)	1234567890123456789012345678901234567890.0123456789	[12345678901234567890123456789012345678.91, NULL]
+2	DECIMAL(50,10)	-0.0000000001	[-0.01]
+3	DECIMAL(50,10)	0.0000000000	[]
+4	DECIMAL(50,10)	100000000.0000000000	[10000.00]
+5	DECIMAL(50,10)	NULL	NULL
+
+query I
+SELECT id FROM s.wide_numerics WHERE n > 1234567890123456789012345678901234567890.0123456788 OR n < 0 ORDER BY id
+----
+1
+2
+
+endloop
+
+statement ok
+RESET pg_query_mode
+
+# the product of two columns is exact, in Postgres and in a table created from it
+query III
+SELECT id, typeof(a * b), a * b FROM s.wide_numerics ORDER BY id
+----
+1	DECIMAL(40,8)	12193263113702179523485749121223.74638001
+2	DECIMAL(40,8)	-0.00000001
+3	DECIMAL(40,8)	0.00000000
+4	DECIMAL(40,8)	100000000.00000000
+5	DECIMAL(40,8)	NULL
+
+query II
+EXPLAIN SELECT id, a * b FROM s.wide_numerics ORDER BY id
+----
+physical_plan	<REGEX>:(?s).*AS NUMERIC\(40,8\)\).*
+
+statement ok
+CREATE TABLE s.wide_numeric_products AS SELECT id, a * b AS p, n FROM s.wide_numerics WHERE a <> 0 OR id = 3
+
+query III
+SELECT id, p, n FROM s.wide_numeric_products ORDER BY id
+----
+1	12193263113702179523485749121223.74638001	1234567890123456789012345678901234567890.0123456789
+2	-0.00000001	-0.0000000001
+3	0.00000000	0.0000000000
+4	100000000.00000000	100000000.0000000000
+
+query II
+SELECT * FROM postgres_query('s', 'SELECT format_type(atttypid, atttypmod), attname FROM pg_attribute WHERE attrelid = ''wide_numeric_products''::regclass AND attnum > 1 ORDER BY attnum')
+----
+numeric(40,8)	p
+numeric(50,10)	n
+
+# values from a DuckDB table
+statement ok
+CREATE TABLE local_numerics AS SELECT * FROM (VALUES
+    (1, '9999999999999999999999999999999999999999.9999999999'::DECIMAL(50,10)),
+    (2, '-9999999999999999999999999999999999999999.9999999999'),
+    (3, '0.0001000000'), (4, '10000'), (5, '123450000.0000000001'), (6, NULL)) t(id, n)
+
+statement ok
+CREATE TABLE s.wide_numeric_inserts AS FROM local_numerics
+
+query I
+SELECT COUNT(*) FROM s.wide_numeric_inserts r JOIN local_numerics l USING (id) WHERE r.n IS NOT DISTINCT FROM l.n
+----
+6
+
+query II
+SELECT * FROM postgres_query('s', 'SELECT id, n::TEXT FROM wide_numeric_inserts ORDER BY id')
+----
+1	9999999999999999999999999999999999999999.9999999999
+2	-9999999999999999999999999999999999999999.9999999999
+3	0.0001000000
+4	10000.0000000000
+5	123450000.0000000001
+6	NULL
+
+# the scale of a NUMERIC can be larger than its precision or negative
+query IIII
+SELECT typeof(s), s, typeof(t), t FROM postgres_query('s', 'SELECT 0.00999::NUMERIC(3,5) AS s, 12345.6::NUMERIC(3,-2) AS t')
+----
+DECIMAL(5,5)	0.00999	DECIMAL(5,0)	12300
+
+# a DECIMAL without width and scale is the one of the session
+query II
+SELECT typeof(n::DECIMAL), n::DECIMAL FROM s.wide_numerics WHERE id = 4
+----
+DECIMAL(18,3)	100000000.000
+
+statement error
+SELECT * FROM postgres_query('s', 'SELECT ''NaN''::NUMERIC(50,10)')
+----
+Unsupported NUMERIC value: NaN
+
+# Postgres declares at most 1000 digits
+statement error
+CREATE TABLE s.too_wide AS SELECT 1::DECIMAL(1001,0) AS n
+----
+NUMERIC precision 1001 must be between 1 and 1000
+
+statement ok
+CALL postgres_execute('s', 'DROP TABLE wide_numerics, wide_numeric_products, wide_numeric_inserts')

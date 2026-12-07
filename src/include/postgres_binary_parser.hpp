@@ -161,7 +161,9 @@ private:
 	}
 
 	PostgresDecimalConfig ReadDecimalConfig();
+	string ReadDecimalText(const PostgresDecimalConfig &config);
 	PostgresDecimal<double> ReadDecimalAsDouble();
+	PostgresDecimal<string> ReadWideDecimal(const LogicalType &type);
 
 	static PostgresDecimalKind NonFiniteDecimalKindFromSign(uint16_t dec_sign);
 

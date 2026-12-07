@@ -749,6 +749,14 @@ void PostgresSQLWriter::CollectResultNodes(const QueryNode &node) {
 	}
 }
 
+static string PostgresNumericType(const LogicalType &type) {
+	const auto width = DecimalType::GetWidth(type);
+	if (width > PostgresUtils::MAX_NUMERIC_PRECISION) {
+		throw PostgresPushdownNotSupported("unsupported type " + type.ToString());
+	}
+	return StringUtil::Format("NUMERIC(%d,%d)", width, DecimalType::GetScale(type));
+}
+
 //! Postgres produces unconstrained NUMERIC values for e.g. sum(BIGINT) or arithmetic on decimals, which are read back
 //! as DOUBLE - cast these to the exact NUMERIC type that corresponds to the type DuckDB binds the expression to
 static string PostgresExactNumericType(const LogicalType &type) {
@@ -758,7 +766,7 @@ static string PostgresExactNumericType(const LogicalType &type) {
 	case LogicalTypeId::UHUGEINT:
 		return "NUMERIC(39,0)";
 	case LogicalTypeId::DECIMAL:
-		return StringUtil::Format("NUMERIC(%d,%d)", DecimalType::GetWidth(type), DecimalType::GetScale(type));
+		return PostgresNumericType(type);
 	case LogicalTypeId::LIST: {
 		auto child = PostgresExactNumericType(ListType::GetChildType(type));
 		return child.empty() ? child : child + "[]";
@@ -878,7 +886,7 @@ string PostgresSQLWriter::WriteType(const LogicalType &type) {
 	case LogicalTypeId::DOUBLE:
 		return "DOUBLE PRECISION";
 	case LogicalTypeId::DECIMAL:
-		return StringUtil::Format("NUMERIC(%d,%d)", DecimalType::GetWidth(type), DecimalType::GetScale(type));
+		return PostgresNumericType(type);
 	case LogicalTypeId::VARCHAR:
 		return "TEXT";
 	case LogicalTypeId::DATE:
@@ -899,6 +907,14 @@ string PostgresSQLWriter::WriteType(const LogicalType &type) {
 		// e.g. user-defined types, which are verified when writing assignments
 		throw PostgresPushdownNotSupported("unsupported type " + type.ToString());
 	}
+}
+
+LogicalType PostgresSQLWriter::ResolveType(const TypeExpression &type_expr) {
+	auto type = PostgresCapabilities::ResolveType(type_expr);
+	if (PostgresCapabilities::IsDefaultDecimal(type)) {
+		return Binder::CreateBinder(context)->BindLogicalType(type_expr);
+	}
+	return type;
 }
 
 //===--------------------------------------------------------------------===//
@@ -2444,7 +2460,7 @@ string PostgresSQLWriter::WriteExpression(const ParsedExpression &expr) {
 		return WriteCase(expr.Cast<CaseExpression>());
 	case ExpressionClass::CAST: {
 		auto &cast_expr = expr.Cast<CastExpression>();
-		auto target_type = PostgresCapabilities::ResolveType(cast_expr.TargetType());
+		auto target_type = ResolveType(cast_expr.TargetType());
 		if (cast_expr.Child().GetExpressionClass() == ExpressionClass::CONSTANT) {
 			// casts of literals are evaluated locally and serialized as the resulting value
 			auto value = cast_expr.Child().Cast<ConstantExpression>().GetLiteral().ToValue();
@@ -3890,7 +3906,7 @@ string PostgresSQLWriter::WriteAlter(const AlterInfo &info, PostgresWriterResult
 		auto &column = add_info.new_column;
 		LogicalType type = column.Type();
 		if (type.id() == LogicalTypeId::UNBOUND) {
-			type = PostgresCapabilities::ResolveType(UnboundType::GetTypeExpression(type)->Cast<TypeExpression>());
+			type = ResolveType(UnboundType::GetTypeExpression(type)->Cast<TypeExpression>());
 		}
 		result += " ADD COLUMN ";
 		if (add_info.if_column_not_exists) {

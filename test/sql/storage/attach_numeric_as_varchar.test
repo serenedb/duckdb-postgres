@@ -67,28 +67,11 @@ SELECT n FROM s.unbound_numeric_arrays
 ----
 [12345678901234567890123456789012345678901234567890, 2]
 
-# bounded numerics with a precision above DuckDB's decimal maximum of 38 take the same fallback
-statement ok
-CALL postgres_execute('s', 'DROP TABLE IF EXISTS oversized_numerics')
-
-statement ok
-CALL postgres_execute('s', 'CREATE TABLE oversized_numerics(n NUMERIC(50,10))')
-
-statement ok
-CALL postgres_execute('s', 'INSERT INTO oversized_numerics VALUES (1234567890123456789012345678901234567890.0123456789)')
-
-statement ok
-CALL postgres_clear_cache();
-
+# bounded numerics keep their type
 query I
-SELECT typeof(n) FROM s.oversized_numerics
+SELECT typeof(n) FROM postgres_query('s', 'SELECT 1.5::NUMERIC(50,10) AS n')
 ----
-VARCHAR
-
-query I
-SELECT n FROM s.oversized_numerics
-----
-1234567890123456789012345678901234567890.0123456789
+DECIMAL(50,10)
 
 statement ok
 SET pg_numeric_as_varchar=false
@@ -101,16 +84,8 @@ SELECT typeof(n) FROM s.unbound_numerics LIMIT 1
 ----
 DOUBLE
 
-query I
-SELECT typeof(n) FROM s.oversized_numerics
-----
-DOUBLE
-
 statement ok
 CALL postgres_execute('s', 'DROP TABLE unbound_numerics')
-
-statement ok
-CALL postgres_execute('s', 'DROP TABLE oversized_numerics')
 
 statement ok
 CALL postgres_execute('s', 'DROP TABLE unbound_numeric_arrays')

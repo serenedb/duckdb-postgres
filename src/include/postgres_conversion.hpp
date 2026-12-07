@@ -109,10 +109,10 @@ struct PostgresDecimal {
 	T value;
 	PostgresDecimalKind kind;
 
-	PostgresDecimal(T val) : value(val), kind(PostgresDecimalKind::ORDINARY) {
+	PostgresDecimal(T val) : value(std::move(val)), kind(PostgresDecimalKind::ORDINARY) {
 	}
 
-	PostgresDecimal(PostgresDecimalKind kind_p) : value(0), kind(kind_p) {
+	PostgresDecimal(PostgresDecimalKind kind_p) : value(), kind(kind_p) {
 	}
 };
 

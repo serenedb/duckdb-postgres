@@ -211,6 +211,7 @@ private:
 	string WriteType(const LogicalType &type);
 	string WriteIdentifier(const Identifier &identifier);
 	string WriteIdentifier(const string &identifier);
+	LogicalType ResolveType(const TypeExpression &type_expr);
 
 private:
 	ClientContext &context;

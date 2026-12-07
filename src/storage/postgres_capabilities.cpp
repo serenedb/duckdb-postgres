@@ -54,7 +54,7 @@ bool PostgresCapabilities::TryGetConstantValue(const ParsedExpression &expr, Val
 			return false;
 		}
 		auto target_type = PostgresCapabilities::ResolveType(cast_expr.TargetType());
-		if (target_type.id() == LogicalTypeId::INVALID) {
+		if (target_type.id() == LogicalTypeId::INVALID || PostgresCapabilities::IsDefaultDecimal(target_type)) {
 			return false;
 		}
 		auto value = cast_expr.Child().Cast<ConstantExpression>().GetLiteral().ToValue();
@@ -166,6 +166,10 @@ bool PostgresCapabilities::SupportsValue(const Value &value) {
 	}
 }
 
+bool PostgresCapabilities::IsDefaultDecimal(const LogicalType &type) {
+	return type.id() == LogicalTypeId::DECIMAL && !type.AuxInfo();
+}
+
 LogicalType PostgresCapabilities::ResolveType(const TypeExpression &type_expr) {
 	if (!type_expr.GetCatalog().empty() || !type_expr.GetSchema().empty()) {
 		// a qualified (user-defined) type
@@ -177,24 +181,24 @@ LogicalType PostgresCapabilities::ResolveType(const TypeExpression &type_expr) {
 	case LogicalTypeId::INVALID:
 		return LogicalType::INVALID;
 	case LogicalTypeId::DECIMAL: {
-		int64_t width = 18;
-		int64_t scale = 3;
+		if (children.empty()) {
+			return LogicalType(LogicalTypeId::DECIMAL);
+		}
+		int64_t width = 0;
+		int64_t scale = 0;
 		if (children.size() > 2) {
 			return LogicalType::INVALID;
 		}
-		if (!children.empty() && !PostgresTryGetIntegerLiteral(*children[0], width)) {
+		if (!PostgresTryGetIntegerLiteral(*children[0], width)) {
 			return LogicalType::INVALID;
 		}
 		if (children.size() > 1 && !PostgresTryGetIntegerLiteral(*children[1], scale)) {
 			return LogicalType::INVALID;
 		}
-		if (children.size() == 1) {
-			scale = 0;
-		}
-		if (width < 1 || width > Decimal::MAX_WIDTH_DECIMAL || scale < 0 || scale > width) {
+		if (width < 1 || width > PostgresUtils::MAX_NUMERIC_PRECISION || scale < 0 || scale > width) {
 			return LogicalType::INVALID;
 		}
-		return LogicalType::DECIMAL(NumericCast<uint8_t>(width), NumericCast<uint8_t>(scale));
+		return LogicalType::DECIMAL(NumericCast<uint32_t>(width), NumericCast<uint32_t>(scale));
 	}
 	case LogicalTypeId::VARCHAR:
 		// VARCHAR(n) does not truncate in DuckDB - the length modifier is ignored

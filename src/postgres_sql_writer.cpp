@@ -2673,12 +2673,7 @@ string PostgresSQLWriter::WriteTableRef(const TableRef &ref, bool lateral) {
 		result += WriteQueryNode(*subquery.subquery->node) + ")";
 		if (subquery.alias.empty()) {
 			// older Postgres versions require an alias for every subquery
-			string alias = "unnamed_subquery";
-			if (unnamed_subquery_index > 0) {
-				alias += to_string(unnamed_subquery_index);
-			}
-			unnamed_subquery_index++;
-			result += " AS " + WriteIdentifier(alias);
+			result += " AS " + WriteIdentifier(SubqueryRef::UnnamedAlias(unnamed_subquery_index++));
 		}
 		return result + WriteTableAlias(ref);
 	}
@@ -4253,6 +4248,8 @@ string PostgresSQLWriter::WriteRecursiveCTENode(const RecursiveCTENode &node) {
 
 string PostgresSQLWriter::WriteQueryNode(const QueryNode &node) {
 	query_depth++;
+	auto outer_unnamed_subquery_index = unnamed_subquery_index;
+	unnamed_subquery_index = 1;
 	bool has_ctes = !node.cte_map.map.empty();
 	if (has_ctes) {
 		cte_scopes.push_back(node.cte_map);
@@ -4287,6 +4284,7 @@ string PostgresSQLWriter::WriteQueryNode(const QueryNode &node) {
 	if (has_ctes) {
 		cte_scopes.pop_back();
 	}
+	unnamed_subquery_index = outer_unnamed_subquery_index;
 	query_depth--;
 	return result;
 }

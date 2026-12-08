@@ -221,6 +221,76 @@ EXPLAIN SELECT t.x, t.y FROM (SELECT i, g FROM s.rp_sq1) t(x, y) ORDER BY x
 ----
 physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
+# unnamed subqueries keep the names DuckDB gives them, numbered in each query node
+query II
+SELECT unnamed_subquery.i, unnamed_subquery2.k FROM (SELECT i FROM s.rp_sq1 WHERE i = 2), (SELECT k FROM s.rp_sq2 WHERE k = 3)
+----
+2	3
+
+query II
+EXPLAIN SELECT unnamed_subquery.i, unnamed_subquery2.k FROM (SELECT i FROM s.rp_sq1 WHERE i = 2), (SELECT k FROM s.rp_sq2 WHERE k = 3)
+----
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*"unnamed_subquery2".*
+
+query I
+SELECT (SELECT max(w) FROM s.rp_sq2 WHERE k = unnamed_subquery2.x) FROM (SELECT 1 AS y), (SELECT 4 AS x)
+----
+40
+
+query II
+EXPLAIN SELECT (SELECT max(w) FROM s.rp_sq2 WHERE k = unnamed_subquery2.x) FROM (SELECT 1 AS y), (SELECT 4 AS x)
+----
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
+
+query II
+SELECT unnamed_subquery.i, unnamed_subquery2.k FROM (SELECT unnamed_subquery.i FROM (SELECT i FROM s.rp_sq1 WHERE i = 2)), (SELECT k FROM s.rp_sq2 WHERE k = 3)
+----
+2	3
+
+query II
+EXPLAIN SELECT unnamed_subquery.i, unnamed_subquery2.k FROM (SELECT unnamed_subquery.i FROM (SELECT i FROM s.rp_sq1 WHERE i = 2)), (SELECT k FROM s.rp_sq2 WHERE k = 3)
+----
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
+
+query I
+SELECT unnamed_subquery.i FROM (SELECT i FROM s.rp_sq1 WHERE i = 1) UNION ALL SELECT unnamed_subquery.k FROM (SELECT k FROM s.rp_sq2 WHERE k = 2) ORDER BY 1
+----
+1
+2
+
+query II
+EXPLAIN SELECT unnamed_subquery.i FROM (SELECT i FROM s.rp_sq1 WHERE i = 1) UNION ALL SELECT unnamed_subquery.k FROM (SELECT k FROM s.rp_sq2 WHERE k = 2) ORDER BY 1
+----
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
+
+statement ok
+CREATE OR REPLACE TABLE s.rp_sq_dml AS SELECT i FROM range(4) t(i)
+
+query II
+EXPLAIN UPDATE s.rp_sq_dml SET i = i + 10 FROM (SELECT 0 AS a), (SELECT 1 AS b) WHERE i = unnamed_subquery.a OR i = unnamed_subquery2.b
+----
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
+
+statement ok
+UPDATE s.rp_sq_dml SET i = i + 10 FROM (SELECT 0 AS a), (SELECT 1 AS b) WHERE i = unnamed_subquery.a OR i = unnamed_subquery2.b
+
+query II
+EXPLAIN DELETE FROM s.rp_sq_dml USING (SELECT 2 AS a), (SELECT 3 AS b) WHERE i = unnamed_subquery.a OR i = unnamed_subquery2.b
+----
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
+
+statement ok
+DELETE FROM s.rp_sq_dml USING (SELECT 2 AS a), (SELECT 3 AS b) WHERE i = unnamed_subquery.a OR i = unnamed_subquery2.b
+
+query I
+SELECT i FROM s.rp_sq_dml ORDER BY i
+----
+10
+11
+
+statement ok
+DROP TABLE s.rp_sq_dml
+
 # correlated subqueries referencing a local table are not pushed down
 statement ok
 CREATE TABLE local_sq AS SELECT 3 AS i

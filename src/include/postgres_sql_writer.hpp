@@ -256,7 +256,7 @@ private:
 	idx_t on_conflict_depth = 0;
 	string on_conflict_binding;
 	//! Counter for generating aliases for unnamed subqueries
-	idx_t unnamed_subquery_index = 0;
+	idx_t unnamed_subquery_index = 1;
 };
 
 } // namespace duckdb

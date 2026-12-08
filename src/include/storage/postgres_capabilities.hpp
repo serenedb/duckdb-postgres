@@ -31,6 +31,7 @@ struct PostgresPushdownInfo {
 	bool binary_collation = false;
 	//! Whether lower() / ILIKE apply Unicode case mapping (as DuckDB does) instead of only mapping ASCII characters
 	bool unicode_case_mapping = false;
+	string c_utf8_collation;
 	//! Whether the database was attached read-only - DML and DDL are never pushed down then
 	bool read_only = false;
 };

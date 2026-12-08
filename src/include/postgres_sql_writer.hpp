@@ -17,6 +17,7 @@
 #include "duckdb/parser/result_modifier.hpp"
 #include "duckdb/parser/sql_statement.hpp"
 #include "duckdb/parser/tableref.hpp"
+#include "storage/postgres_table_entry.hpp"
 
 namespace duckdb {
 class BaseTableRef;
@@ -144,6 +145,10 @@ private:
 	vector<string> WriteComparisonOperands(const vector<reference<const ParsedExpression>> &operands,
 	                                       bool ordering = false);
 	string WriteComparison(ExpressionType type, const ParsedExpression &left, const ParsedExpression &right);
+	vector<string> WriteUnpinnedComparisonOperands(const vector<reference<const ParsedExpression>> &operands);
+	string WriteColumnCollation(const string &column, PostgresColumnCollation collation);
+	string WriteCaseMappingOperand(const ParsedExpression &expr, bool &collated);
+	bool ReadsPinnedColumns(const TableRef &ref);
 	//! Write an expression that is ordered (ORDER BY key, operand of <, min, ...) - DuckDB orders strings
 	//! byte-wise, so the C collation is pinned when the database collation orders them differently
 	string WriteOrderedOperand(const string &expr_str, const LogicalType &type);
@@ -226,6 +231,10 @@ private:
 	case_insensitive_set_t catalog_columns;
 	//! The types columns are read as by DuckDB, if they differ from their Postgres type ("?" if ambiguous)
 	case_insensitive_map_t<string> column_read_types;
+	case_insensitive_map_t<PostgresColumnCollation> column_collations;
+	bool pin_collations = true;
+	idx_t pinned_column_reads = 0;
+	idx_t collated_column_reads = 0;
 	//! The aliases of single-column table functions (without column aliases), and the names of the functions
 	case_insensitive_map_t<string> table_function_aliases;
 	//! The tables base table references are bound to

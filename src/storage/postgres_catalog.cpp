@@ -72,9 +72,18 @@ void PostgresCatalog::InitializeRemotePushdown(ClientContext &context, PostgresC
 	// matches DuckDB's (Unicode) case mapping when the character classification is not plain ASCII
 	string provider_query = version >= PostgresVersion(15, 0) ? "datlocprovider::text" : "'c'";
 	string locale_query = version >= PostgresVersion(17, 0) ? "datlocale" : "NULL";
+	string c_utf8_collation_query = "NULL";
+	if (version >= PostgresVersion(17, 0)) {
+		c_utf8_collation_query = "'pg_c_utf8'";
+	} else if (version >= PostgresVersion(10, 0)) {
+		c_utf8_collation_query = "(SELECT collname FROM pg_collation WHERE collnamespace = 11 AND collprovider = 'c' "
+		                         "AND lower(collcollate) IN ('c.utf8', 'c.utf-8') AND collencoding IN (-1, encoding) "
+		                         "ORDER BY collname LIMIT 1)";
+	}
 	auto result = connection.TryQuery(context, "SELECT datcollate, datctype, " + provider_query + ", " + locale_query +
-	                                               ", pg_encoding_to_char(encoding), current_setting('TimeZone') "
-	                                               "FROM pg_database WHERE datname = current_database()");
+	                                               ", pg_encoding_to_char(encoding), current_setting('TimeZone'), " +
+	                                               c_utf8_collation_query +
+	                                               " FROM pg_database WHERE datname = current_database()");
 	if (result && result->Count() > 0) {
 		auto collation = result->GetString(0, 0);
 		auto ctype = result->GetString(0, 1);
@@ -94,6 +103,9 @@ void PostgresCatalog::InitializeRemotePushdown(ClientContext &context, PostgresC
 		} else {
 			// ICU
 			info.unicode_case_mapping = utf8;
+		}
+		if (utf8 && !result->IsNull(0, 6)) {
+			info.c_utf8_collation = result->GetString(0, 6);
 		}
 		remote_time_zone = result->GetString(0, 5);
 	}

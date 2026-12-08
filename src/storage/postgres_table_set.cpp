@@ -45,6 +45,14 @@ static string GetColumnDefaultExpression(PostgresVersion version) {
 	return result;
 }
 
+static string GetColumnCollationExpression(PostgresVersion version) {
+	if (version < PostgresVersion(9, 1)) {
+		return "NULL";
+	}
+	return "CASE WHEN pg_attribute.attcollation IN (0, 100) THEN NULL"
+	       " WHEN pg_attribute.attcollation IN (950, 951) THEN 'c' ELSE 'o' END";
+}
+
 //! Redshift late-binding views (CREATE VIEW ... WITH NO SCHEMA BINDING) have no pg_attribute entries (relnatts = 0),
 //! their columns are only exposed through pg_get_late_binding_view_cols(). The column type is returned formatted
 //! (e.g. "numeric(10,2)" or "character varying(100)"), so it is split into the type name and the type modifier here.
@@ -66,7 +74,7 @@ SELECT pg_namespace.oid AS namespace_id, relname, relpages, lbv.col_name AS attn
     NULL constraint_type, NULL constraint_key, NULL AS type_schema,
     NULL AS column_comment,
     tbl_desc.description AS table_comment,
-    NULL AS column_default, NULL AS type_kind, NULL AS element_kind
+    NULL AS column_default, NULL AS type_kind, NULL AS element_kind, NULL AS column_collation
 FROM (
     SELECT view_schema, view_name, col_name, col_type, col_num, STRPOS(col_type, '(') AS paren,
         CASE WHEN STRPOS(col_type, '(') > 0
@@ -91,7 +99,7 @@ SELECT pg_namespace.oid AS namespace_id, relname, relpages, attname,
     col_desc.description AS column_comment,
     tbl_desc.description AS table_comment,
     ${COLUMN_DEFAULT} AS column_default, pg_type.typtype AS type_kind,
-    elem_type.typtype AS element_kind
+    elem_type.typtype AS element_kind, ${COLUMN_COLLATION} AS column_collation
 FROM pg_class
 JOIN pg_namespace ON relnamespace = pg_namespace.oid
 JOIN pg_attribute ON pg_class.oid=pg_attribute.attrelid
@@ -107,7 +115,7 @@ SELECT pg_namespace.oid AS namespace_id, relname, NULL relpages, NULL attname, N
     pg_constraint.oid AS constraint_id, contype AS constraint_type,
     conkey AS constraint_key, NULL AS type_schema,
     NULL AS column_comment, NULL AS table_comment, NULL AS column_default, NULL AS type_kind,
-    NULL AS element_kind
+    NULL AS element_kind, NULL AS column_collation
 FROM pg_class
 JOIN pg_namespace ON relnamespace = pg_namespace.oid
 JOIN pg_constraint ON (pg_class.oid=pg_constraint.conrelid)
@@ -122,6 +130,7 @@ ORDER BY namespace_id, relname, attnum, constraint_id;
 		condition += "AND relname=" + PostgresUtils::WriteLiteral(table);
 	}
 	base_query = StringUtil::Replace(base_query, "${COLUMN_DEFAULT}", GetColumnDefaultExpression(version));
+	base_query = StringUtil::Replace(base_query, "${COLUMN_COLLATION}", GetColumnCollationExpression(version));
 	base_query = StringUtil::Replace(
 	    base_query, "${LATE_BINDING_VIEWS}",
 	    version.type_v == PostgresInstanceType::REDSHIFT ? GetRedshiftLateBindingViewQuery() : string());
@@ -141,7 +150,9 @@ SELECT table_schema AS namespace_id, table_name AS relname, 0 AS relpages, colum
     CASE WHEN is_nullable = 'NO' THEN 't' ELSE 'f' END AS notnull,
     NULL AS constraint_id, NULL AS constraint_type, NULL AS constraint_key,
     NULL AS type_schema, NULL AS column_comment, NULL AS table_comment,
-    CASE WHEN column_default IS NOT NULL THEN 'd' END AS column_default, NULL AS type_kind, NULL AS element_kind
+    CASE WHEN column_default IS NOT NULL THEN 'd' END AS column_default, NULL AS type_kind, NULL AS element_kind,
+    CASE WHEN collation_name IS NULL THEN NULL WHEN collation_name IN ('C', 'POSIX') THEN 'c' ELSE 'o' END
+        AS column_collation
 FROM information_schema.columns
 WHERE table_schema NOT IN ('information_schema', 'pg_catalog', 'pg_toast') ${CONDITION}
 ORDER BY table_schema, table_name, ordinal_position;
@@ -197,6 +208,12 @@ void PostgresTableSet::AddColumn(optional_ptr<ClientContext> context, optional_p
 		    result.GetString(row, 15) == "g" ? PostgresColumnDefault::GENERATED : PostgresColumnDefault::DEFAULT_VALUE;
 	}
 	table_info.column_defaults.push_back(column_default);
+	auto column_collation = PostgresColumnCollation::DATABASE_DEFAULT;
+	if (!result.IsNull(row, 18)) {
+		column_collation =
+		    result.GetString(row, 18) == "c" ? PostgresColumnCollation::C : PostgresColumnCollation::OTHER;
+	}
+	table_info.column_collations.push_back(column_collation);
 	ColumnDefinition column(Identifier(std::move(column_name)), std::move(column_type));
 	if (!column_comment.empty()) {
 		column.SetComment(Value(column_comment));

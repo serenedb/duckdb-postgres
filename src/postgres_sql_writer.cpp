@@ -662,6 +662,17 @@ static string PostgresColumnReadType(TableCatalogEntry &table, const ColumnDefin
 	return string();
 }
 
+static PostgresColumnCollation PostgresGetColumnCollation(TableCatalogEntry &table, const ColumnDefinition &column) {
+	auto &collations = table.Cast<PostgresTableEntry>().column_collations;
+	auto index = column.Logical().index;
+	return index < collations.size() ? collations[index] : PostgresColumnCollation::DATABASE_DEFAULT;
+}
+
+static bool PostgresHasPinnedColumns(TableCatalogEntry &table) {
+	auto &collations = table.Cast<PostgresTableEntry>().column_collations;
+	return std::find(collations.begin(), collations.end(), PostgresColumnCollation::OTHER) != collations.end();
+}
+
 void PostgresSQLWriter::AddTableNames(TableCatalogEntry &table) {
 	AddCatalogName(table.ParentSchemaName().GetIdentifierName());
 	AddCatalogName(table.name.GetIdentifierName());
@@ -683,6 +694,8 @@ void PostgresSQLWriter::AddTableNames(TableCatalogEntry &table) {
 			// columns with this name are read differently in different tables
 			entry->second = "?";
 		}
+		auto &collation = column_collations[name];
+		collation = std::max(collation, PostgresGetColumnCollation(table, column));
 		if (index < pg_table.postgres_names.size() && pg_table.postgres_names[index] != name) {
 			// DuckDB renames columns whose names only differ in case (e.g. "ID" and "id" -> "ID" and "id:1")
 			identifier_spelling[name] = pg_table.postgres_names[index];
@@ -1395,13 +1408,18 @@ bool PostgresSQLWriter::TryWriteSpecialFunction(const string &name, const vector
 	};
 	if (name == "lower" || name == "lcase") {
 		require_types(is_string);
-		result = "lower(" + WriteExpression(arg(0)) + ")";
+		bool collated;
+		result = "lower(" + WriteCaseMappingOperand(arg(0), collated) + ")";
+		if (collated) {
+			result = "(" + result + " COLLATE \"C\")";
+		}
 		return true;
 	}
 	if (name == "~~*" || name == "!~~*") {
 		require_types(is_string);
-		result =
-		    "(" + WriteExpression(arg(0)) + (name == "~~*" ? " ILIKE " : " NOT ILIKE ") + WriteExpression(arg(1)) + ")";
+		bool collated;
+		result = "(" + WriteCaseMappingOperand(arg(0), collated) + (name == "~~*" ? " ILIKE " : " NOT ILIKE ") +
+		         WriteCaseMappingOperand(arg(1), collated) + ")";
 		return true;
 	}
 	if (name == "contains") {
@@ -1707,7 +1725,10 @@ string PostgresSQLWriter::WriteColumnRef(const ColumnRefExpression &column_ref) 
 		auto &column = on_conflict_target->GetColumn(names[0]);
 		auto result = on_conflict_binding + "." + WriteColumnName(*on_conflict_target, column);
 		auto read_type = PostgresColumnReadType(*on_conflict_target, column);
-		return read_type.empty() ? result : "CAST(" + result + " AS " + read_type + ")";
+		if (!read_type.empty()) {
+			result = "CAST(" + result + " AS " + read_type + ")";
+		}
+		return WriteColumnCollation(result, PostgresGetColumnCollation(*on_conflict_target, column));
 	}
 	// figure out how many leading names qualify the column (schema.table.column / table.column) - any
 	// remaining names are struct (composite type) field accesses
@@ -1744,15 +1765,22 @@ string PostgresSQLWriter::WriteColumnRef(const ColumnRefExpression &column_ref) 
 	}
 	if (column_index + 1 == names.size()) {
 		string read_type;
+		auto collation = PostgresColumnCollation::DATABASE_DEFAULT;
 		auto &column_name = names[column_index];
 		if (column_index > 0) {
 			if (binding_table) {
-				read_type = PostgresColumnReadType(*binding_table, binding_table->GetColumn(column_name));
+				auto &column = binding_table->GetColumn(column_name);
+				read_type = PostgresColumnReadType(*binding_table, column);
+				collation = PostgresGetColumnCollation(*binding_table, column);
 			}
 		} else {
 			auto entry = column_read_types.find(column_name.GetIdentifierName());
 			if (entry != column_read_types.end()) {
 				read_type = entry->second;
+			}
+			auto collation_entry = column_collations.find(column_name.GetIdentifierName());
+			if (collation_entry != column_collations.end()) {
+				collation = collation_entry->second;
 			}
 		}
 		if (read_type == "?") {
@@ -1761,8 +1789,49 @@ string PostgresSQLWriter::WriteColumnRef(const ColumnRefExpression &column_ref) 
 		if (!read_type.empty()) {
 			result = "CAST(" + result + " AS " + read_type + ")";
 		}
+		result = WriteColumnCollation(result, collation);
 	}
 	return result;
+}
+
+string PostgresSQLWriter::WriteColumnCollation(const string &column, PostgresColumnCollation collation) {
+	if (collation == PostgresColumnCollation::DATABASE_DEFAULT) {
+		return column;
+	}
+	collated_column_reads++;
+	if (collation == PostgresColumnCollation::C || !pin_collations) {
+		return column;
+	}
+	pinned_column_reads++;
+	return "(" + column + " COLLATE \"C\")";
+}
+
+string PostgresSQLWriter::WriteCaseMappingOperand(const ParsedExpression &expr, bool &collated) {
+	auto collated_reads = collated_column_reads;
+	auto result = WriteExpression(expr);
+	collated = collated_column_reads != collated_reads;
+	if (!collated) {
+		return result;
+	}
+	auto &collation = catalog.GetCUtf8Collation();
+	if (collation.empty()) {
+		throw PostgresPushdownNotSupported("the database has no C.UTF-8 collation to map the case of a column with a "
+		                                   "collation of its own");
+	}
+	return "(" + result + " COLLATE " + PostgresUtils::WriteIdentifier(collation) + ")";
+}
+
+bool PostgresSQLWriter::ReadsPinnedColumns(const TableRef &ref) {
+	vector<reference<const BaseTableRef>> tables;
+	bool only_base_tables = true;
+	CollectScopeTables(ref, tables, only_base_tables);
+	for (auto &base : tables) {
+		auto table = LookupTable(base.get());
+		if (table && PostgresHasPinnedColumns(*table)) {
+			return true;
+		}
+	}
+	return false;
 }
 
 string PostgresSQLWriter::WriteArgumentList(const vector<FunctionArgument> &arguments) {
@@ -2263,6 +2332,19 @@ string PostgresSQLWriter::WriteWindow(const WindowExpression &window) {
 	return result;
 }
 
+static bool PostgresComparesColumnWithConstants(const vector<reference<const ParsedExpression>> &operands) {
+	idx_t columns = 0;
+	for (auto &operand : operands) {
+		Value value;
+		if (operand.get().GetExpressionClass() == ExpressionClass::COLUMN_REF) {
+			columns++;
+		} else if (!PostgresCapabilities::TryGetConstantValue(operand.get(), value)) {
+			return false;
+		}
+	}
+	return columns == 1;
+}
+
 string PostgresSQLWriter::WriteOperator(const OperatorExpression &op) {
 	auto &children = op.GetChildren();
 	switch (op.GetExpressionType()) {
@@ -2284,17 +2366,24 @@ string PostgresSQLWriter::WriteOperator(const OperatorExpression &op) {
 		for (auto &child : children) {
 			operands.push_back(*child);
 		}
-		auto written = WriteComparisonOperands(operands);
-		string result = "(" + written[0];
-		result += op.GetExpressionType() == ExpressionType::COMPARE_IN ? " IN (" : " NOT IN (";
-		for (idx_t i = 1; i < written.size(); i++) {
-			if (i > 1) {
-				result += ", ";
+		auto write_in = [&](const vector<string> &written) {
+			string result = "(" + written[0];
+			result += op.GetExpressionType() == ExpressionType::COMPARE_IN ? " IN (" : " NOT IN (";
+			for (idx_t i = 1; i < written.size(); i++) {
+				if (i > 1) {
+					result += ", ";
+				}
+				result += written[i];
 			}
-			result += written[i];
+			return result + "))";
+		};
+		auto pinned_reads = pinned_column_reads;
+		auto result = write_in(WriteComparisonOperands(operands));
+		if (op.GetExpressionType() != ExpressionType::COMPARE_IN || pinned_column_reads == pinned_reads ||
+		    !PostgresComparesColumnWithConstants(operands)) {
+			return result;
 		}
-		result += "))";
-		return result;
+		return "(" + write_in(WriteUnpinnedComparisonOperands(operands)) + " AND " + result + ")";
 	}
 	default:
 		throw InternalException("PostgresSQLWriter: unsupported operator type - should have been blocked by "
@@ -2352,8 +2441,23 @@ string PostgresSQLWriter::WriteComparison(ExpressionType type, const ParsedExpre
 	vector<reference<const ParsedExpression>> operands {left, right};
 	bool ordering = type != ExpressionType::COMPARE_EQUAL && type != ExpressionType::COMPARE_NOTEQUAL &&
 	                type != ExpressionType::COMPARE_DISTINCT_FROM && type != ExpressionType::COMPARE_NOT_DISTINCT_FROM;
+	auto pinned_reads = pinned_column_reads;
 	auto written = WriteComparisonOperands(operands, ordering);
-	return "(" + written[0] + " " + PostgresComparisonOperator(type) + " " + written[1] + ")";
+	auto result = "(" + written[0] + " " + PostgresComparisonOperator(type) + " " + written[1] + ")";
+	if (type != ExpressionType::COMPARE_EQUAL || pinned_column_reads == pinned_reads ||
+	    !PostgresComparesColumnWithConstants(operands)) {
+		return result;
+	}
+	auto unpinned = WriteUnpinnedComparisonOperands(operands);
+	return "((" + unpinned[0] + " = " + unpinned[1] + ") AND " + result + ")";
+}
+
+vector<string>
+PostgresSQLWriter::WriteUnpinnedComparisonOperands(const vector<reference<const ParsedExpression>> &operands) {
+	pin_collations = false;
+	auto result = WriteComparisonOperands(operands);
+	pin_collations = true;
+	return result;
 }
 
 //! Write the operands of a comparison (or of IN / BETWEEN) - constants that are compared with an expression of a
@@ -2494,8 +2598,19 @@ string PostgresSQLWriter::WriteExpression(const ParsedExpression &expr) {
 	case ExpressionClass::STAR: {
 		auto &star = expr.Cast<StarExpression>();
 		if (!star.RelationName().empty()) {
+			auto table = FindBindingTable(star.RelationName());
+			if (table && PostgresHasPinnedColumns(*table)) {
+				throw PostgresPushdownNotSupported("* of a table with a column collation");
+			}
 			// qualified star (e.g. t.*)
 			return WriteIdentifier(star.RelationName()) + ".*";
+		}
+		if (!table_scopes.empty()) {
+			for (auto &table_ref : table_scopes.back()) {
+				if (table_ref.get() && ReadsPinnedColumns(*table_ref.get())) {
+					throw PostgresPushdownNotSupported("* of a table with a column collation");
+				}
+			}
 		}
 		return "*";
 	}
@@ -2614,6 +2729,10 @@ string PostgresSQLWriter::WriteTableRef(const TableRef &ref, bool lateral) {
 				throw PostgresPushdownNotSupported("SEMI / ANTI join with column aliases");
 			}
 			return result + WriteTableAlias(ref);
+		}
+		if ((join.ref_type == JoinRefType::NATURAL || !join.using_columns.empty()) &&
+		    (ReadsPinnedColumns(*join.left) || ReadsPinnedColumns(*join.right))) {
+			throw PostgresPushdownNotSupported("NATURAL or USING join of a table with a column collation");
 		}
 		string result = "(" + WriteTableRef(*join.left) + " ";
 		bool lateral_right = false;
@@ -3585,8 +3704,8 @@ string PostgresSQLWriter::WriteMergeNode(const MergeQueryNode &node) {
 		}
 		for (idx_t i = 0; i < node.using_columns.size(); i++) {
 			auto &column = node.using_columns[i];
-			result += (i > 0 ? " AND " : "") + WriteIdentifier(target_binding) + "." + WriteIdentifier(column) + " = " +
-			          WriteIdentifier(node.source->alias) + "." + WriteIdentifier(column);
+			result += (i > 0 ? " AND " : "") + WriteColumnRef(ColumnRefExpression(column, target_binding)) + " = " +
+			          WriteColumnRef(ColumnRefExpression(column, node.source->alias));
 		}
 	} else {
 		result += "TRUE";

@@ -30,6 +30,8 @@ enum class PostgresColumnDefault : uint8_t {
 	GENERATED
 };
 
+enum class PostgresColumnCollation : uint8_t { DATABASE_DEFAULT, C, OTHER };
+
 struct PostgresTableInfo {
 	PostgresTableInfo() {
 		create_info = make_uniq<CreateTableInfo>();
@@ -53,6 +55,7 @@ struct PostgresTableInfo {
 	vector<string> postgres_names;
 	vector<string> postgres_type_names;
 	vector<PostgresColumnDefault> column_defaults;
+	vector<PostgresColumnCollation> column_collations;
 	int64_t approx_num_pages = 0;
 	unordered_map<int64_t, idx_t> attnum_to_logical;
 };
@@ -96,6 +99,7 @@ public:
 	vector<string> postgres_type_names;
 	//! How Postgres fills in each column when it is not specified in an INSERT
 	vector<PostgresColumnDefault> column_defaults;
+	vector<PostgresColumnCollation> column_collations;
 	//! The approximate number of pages a table consumes in Postgres
 	std::atomic<int64_t> approx_num_pages;
 };

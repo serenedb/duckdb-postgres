@@ -88,6 +88,9 @@ public:
 	bool HasBinaryCollation() const {
 		return capabilities.GetInfo().binary_collation;
 	}
+	const string &GetCUtf8Collation() const {
+		return capabilities.GetInfo().c_utf8_collation;
+	}
 	PostgresVersion GetPostgresVersion() const {
 		return version;
 	}

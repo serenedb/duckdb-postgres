@@ -229,6 +229,7 @@ private:
 	case_insensitive_map_t<string> identifier_spelling;
 	//! The names of the columns of the tables referenced by the query
 	case_insensitive_set_t catalog_columns;
+	case_insensitive_set_t virtual_columns;
 	//! The types columns are read as by DuckDB, if they differ from their Postgres type ("?" if ambiguous)
 	case_insensitive_map_t<string> column_read_types;
 	case_insensitive_map_t<PostgresColumnCollation> column_collations;

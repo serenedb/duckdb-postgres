@@ -704,6 +704,11 @@ void PostgresSQLWriter::AddTableNames(TableCatalogEntry &table) {
 		}
 		AddCatalogColumnName(name);
 	}
+	for (auto &entry : table.GetVirtualColumns()) {
+		if (!table.ColumnExists(entry.second.name)) {
+			virtual_columns.insert(entry.second.name.GetIdentifierName());
+		}
+	}
 }
 
 string PostgresSQLWriter::WriteColumnName(TableCatalogEntry &table, const ColumnDefinition &column) {
@@ -1747,6 +1752,9 @@ string PostgresSQLWriter::WriteColumnRef(const ColumnRefExpression &column_ref) 
 	} else if (ambiguous_identifiers.count(names[0].GetIdentifierName()) > 0) {
 		// the column has different spellings in different tables - which one is referenced is not known
 		throw PostgresPushdownNotSupported("ambiguous column name " + names[0].GetIdentifierName());
+	}
+	if (!binding_table && virtual_columns.count(names[column_index].GetIdentifierName()) > 0) {
+		throw PostgresPushdownNotSupported("the virtual column " + names[column_index].GetIdentifierName());
 	}
 	string result;
 	for (idx_t i = 0; i <= column_index; i++) {

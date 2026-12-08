@@ -59,7 +59,7 @@ SELECT i, hour(ts), minute(ts), second(ts), millisecond(ts), microsecond(ts), de
 query II
 EXPLAIN SELECT i, hour(ts), minute(ts), second(ts), millisecond(ts), microsecond(ts), decade(ts), century(ts), millennium(dt) FROM s.rp_date ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query IIIIIIIII
 SELECT i, date_part('year', ts), date_part('month', dt), extract(day FROM ts), extract(hour FROM tm), extract(minute FROM tm), date_part('second', tm), date_part('doy', dt), date_part('dow', ts) FROM s.rp_date ORDER BY i
@@ -78,7 +78,7 @@ SELECT i, date_part('year', ts), date_part('month', dt), extract(day FROM ts), e
 query II
 EXPLAIN SELECT i, date_part('year', ts), date_part('month', dt), extract(day FROM ts), extract(hour FROM tm), extract(minute FROM tm), date_part('second', tm), date_part('doy', dt), date_part('dow', ts) FROM s.rp_date ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query IIIIII
 SELECT i, epoch(ts), epoch(dt), date_part('epoch', ts), epoch_ms(ts), date_part('julian', dt) FROM s.rp_date ORDER BY i
@@ -97,7 +97,7 @@ SELECT i, epoch(ts), epoch(dt), date_part('epoch', ts), epoch_ms(ts), date_part(
 query II
 EXPLAIN SELECT i, epoch(ts), epoch(dt), date_part('epoch', ts), epoch_ms(ts), date_part('julian', dt) FROM s.rp_date ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query IIIIIII
 SELECT i, date_part('year', iv), date_part('month', iv), date_part('day', iv), date_part('hour', iv), date_part('minute', iv), date_part('epoch', iv) FROM s.rp_date ORDER BY i
@@ -116,7 +116,7 @@ SELECT i, date_part('year', iv), date_part('month', iv), date_part('day', iv), d
 query II
 EXPLAIN SELECT i, date_part('year', iv), date_part('month', iv), date_part('day', iv), date_part('hour', iv), date_part('minute', iv), date_part('epoch', iv) FROM s.rp_date ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 # date parts of a TIMESTAMP WITH TIME ZONE use the DuckDB time zone
 statement ok
@@ -158,7 +158,7 @@ SELECT i, date_trunc('day', tstz), CAST(tstz AS DATE), CAST(tstz AS TIMESTAMP), 
 query II
 EXPLAIN SELECT i, date_trunc('day', tstz), CAST(tstz AS DATE), CAST(tstz AS TIMESTAMP), CAST(tstz AS VARCHAR) FROM s.rp_date_tz ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 statement ok
 SET TimeZone = 'Asia/Kolkata'
@@ -180,7 +180,7 @@ SELECT i, hour(tstz), minute(tstz), date_trunc('hour', tstz), CAST(tstz AS DATE)
 query II
 EXPLAIN SELECT i, hour(tstz), minute(tstz), date_trunc('hour', tstz), CAST(tstz AS DATE) FROM s.rp_date_tz ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 statement ok
 SET TimeZone = 'UTC'
@@ -227,7 +227,7 @@ SELECT i, last_day(dt), last_day(ts) FROM s.rp_date ORDER BY i
 query II
 EXPLAIN SELECT i, last_day(dt), last_day(ts) FROM s.rp_date ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 # date_diff counts the boundaries crossed
 query IIIIII
@@ -266,7 +266,7 @@ SELECT i, date_diff('hour', ts, dt), date_diff('minute', dt, ts), date_diff('sec
 query II
 EXPLAIN SELECT i, date_diff('hour', ts, dt), date_diff('minute', dt, ts), date_diff('second', ts, TIMESTAMP '2024-01-01'), date_diff('millisecond', ts, TIMESTAMP '1960-01-01'), date_diff('microsecond', ts, dt) FROM s.rp_date ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query IIIII
 SELECT i, datediff('decade', dt, DATE '1999-01-01'), date_diff('century', ts, dt), date_diff('isoyear', dt, ts), datediff('millennium', ts, DATE '2001-01-01') FROM s.rp_date ORDER BY i
@@ -285,7 +285,7 @@ SELECT i, datediff('decade', dt, DATE '1999-01-01'), date_diff('century', ts, dt
 query II
 EXPLAIN SELECT i, datediff('decade', dt, DATE '1999-01-01'), date_diff('century', ts, dt), date_diff('isoyear', dt, ts), datediff('millennium', ts, DATE '2001-01-01') FROM s.rp_date ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 # date_diff of TIMESTAMP WITH TIME ZONE values uses calendar arithmetic in DuckDB
 query II
@@ -305,7 +305,7 @@ SELECT i, date_diff('hour', tstz, TIMESTAMPTZ '2024-04-01 00:00:00+00') FROM s.r
 query II
 EXPLAIN SELECT i, date_diff('hour', tstz, TIMESTAMPTZ '2024-04-01 00:00:00+00') FROM s.rp_date_tz ORDER BY i
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 # other date functions
 query III
@@ -325,7 +325,7 @@ SELECT i, make_date(2024, i + 1, i + 10), to_timestamp(i * 1000000.5) FROM s.rp_
 query II
 EXPLAIN SELECT i, make_date(2024, i + 1, i + 10), to_timestamp(i * 1000000.5) FROM s.rp_date ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 # date arithmetic
 query IIIIIIII
@@ -345,7 +345,7 @@ SELECT i, dt + 5, dt - 3, dt + INTERVAL 1 MONTH, ts - INTERVAL '90 minutes', ts 
 query II
 EXPLAIN SELECT i, dt + 5, dt - 3, dt + INTERVAL 1 MONTH, ts - INTERVAL '90 minutes', ts - dt, dt - DATE '2024-01-01', tm + INTERVAL 1 HOUR FROM s.rp_date ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 # date / time functions that depend on the locale or are not available in Postgres
 query I
@@ -365,7 +365,7 @@ May
 query II
 EXPLAIN SELECT monthname(dt) FROM s.rp_date ORDER BY i
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 query I
 SELECT strftime(dt, '%Y/%m') FROM s.rp_date ORDER BY i
@@ -384,26 +384,26 @@ SELECT strftime(dt, '%Y/%m') FROM s.rp_date ORDER BY i
 query II
 EXPLAIN SELECT strftime(dt, '%Y/%m') FROM s.rp_date ORDER BY i
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 query I
 SELECT age(ts, TIMESTAMP '2020-01-01') FROM s.rp_date ORDER BY i
 ----
 -50 years -01:29:59.876544
--49 years -11 months -30 days -18:16:58.875544
--49 years -11 months -30 days -11:03:57.874544
--49 years -11 months -30 days -03:50:56.873544
--49 years -11 months -29 days -20:37:55.872544
--49 years -11 months -29 days -13:24:54.871544
--49 years -11 months -29 days -06:11:53.870544
--49 years -11 months -28 days -22:58:52.869544
--49 years -11 months -28 days -15:45:51.868544
--49 years -11 months -28 days -08:32:50.867544
+-49 years -11 mons -30 days -18:16:58.875544
+-49 years -11 mons -30 days -11:03:57.874544
+-49 years -11 mons -30 days -03:50:56.873544
+-49 years -11 mons -29 days -20:37:55.872544
+-49 years -11 mons -29 days -13:24:54.871544
+-49 years -11 mons -29 days -06:11:53.870544
+-49 years -11 mons -28 days -22:58:52.869544
+-49 years -11 mons -28 days -15:45:51.868544
+-49 years -11 mons -28 days -08:32:50.867544
 
 query II
 EXPLAIN SELECT age(ts, TIMESTAMP '2020-01-01') FROM s.rp_date ORDER BY i
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 query I
 SELECT yearweek(dt) FROM s.rp_date ORDER BY i
@@ -422,4 +422,4 @@ SELECT yearweek(dt) FROM s.rp_date ORDER BY i
 query II
 EXPLAIN SELECT yearweek(dt) FROM s.rp_date ORDER BY i
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*

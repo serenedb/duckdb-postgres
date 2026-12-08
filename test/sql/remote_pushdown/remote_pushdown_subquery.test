@@ -29,7 +29,7 @@ SELECT i, (SELECT MAX(w) FROM s.rp_sq2 WHERE k = i) FROM s.rp_sq1 ORDER BY i
 query II
 EXPLAIN SELECT i, (SELECT MAX(w) FROM s.rp_sq2 WHERE k = i) FROM s.rp_sq1 ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*\(SELECT max\("w"\) AS "max\(w\)" FROM "public"\."rp_sq2" WHERE \("k" = "i"\)\).*
+physical_plan	<REGEX>:(?s).*\(SELECT max\("w"\) AS "max" FROM "public"\."rp_sq2" WHERE \("k" = "i"\)\).*
 
 query I
 SELECT i FROM s.rp_sq1 WHERE i > (SELECT AVG(k) FROM s.rp_sq2) ORDER BY i
@@ -38,7 +38,7 @@ SELECT i FROM s.rp_sq1 WHERE i > (SELECT AVG(k) FROM s.rp_sq2) ORDER BY i
 query II
 EXPLAIN SELECT i FROM s.rp_sq1 WHERE i > (SELECT AVG(k) FROM s.rp_sq2) ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query II rowsort
 SELECT (SELECT COUNT(*) FROM s.rp_sq1), (SELECT SUM(w) FROM s.rp_sq2)
@@ -48,7 +48,7 @@ SELECT (SELECT COUNT(*) FROM s.rp_sq1), (SELECT SUM(w) FROM s.rp_sq2)
 query II
 EXPLAIN SELECT (SELECT COUNT(*) FROM s.rp_sq1), (SELECT SUM(w) FROM s.rp_sq2)
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 # EXISTS
 query I
@@ -88,7 +88,7 @@ SELECT i, EXISTS (SELECT 1 FROM s.rp_sq2 WHERE k = i * 2) FROM s.rp_sq1 ORDER BY
 query II
 EXPLAIN SELECT i, EXISTS (SELECT 1 FROM s.rp_sq2 WHERE k = i * 2) FROM s.rp_sq1 ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 # IN / ANY / ALL
 query I
@@ -113,7 +113,7 @@ SELECT i FROM s.rp_sq1 WHERE i NOT IN (SELECT k FROM s.rp_sq2) ORDER BY i
 query II
 EXPLAIN SELECT i FROM s.rp_sq1 WHERE i NOT IN (SELECT k FROM s.rp_sq2) ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query III
 SELECT i, n IN (SELECT k FROM s.rp_sq2), n NOT IN (SELECT k FROM s.rp_sq2 WHERE k < 4) FROM s.rp_sq1 ORDER BY i
@@ -128,7 +128,7 @@ SELECT i, n IN (SELECT k FROM s.rp_sq2), n NOT IN (SELECT k FROM s.rp_sq2 WHERE 
 query II
 EXPLAIN SELECT i, n IN (SELECT k FROM s.rp_sq2), n NOT IN (SELECT k FROM s.rp_sq2 WHERE k < 4) FROM s.rp_sq1 ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query I
 SELECT i FROM s.rp_sq1 WHERE i > ALL (SELECT g FROM s.rp_sq1) ORDER BY i
@@ -140,7 +140,7 @@ SELECT i FROM s.rp_sq1 WHERE i > ALL (SELECT g FROM s.rp_sq1) ORDER BY i
 query II
 EXPLAIN SELECT i FROM s.rp_sq1 WHERE i > ALL (SELECT g FROM s.rp_sq1) ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query I
 SELECT i FROM s.rp_sq1 WHERE i < ANY (SELECT k FROM s.rp_sq2 WHERE k < 4) ORDER BY i
@@ -152,7 +152,7 @@ SELECT i FROM s.rp_sq1 WHERE i < ANY (SELECT k FROM s.rp_sq2 WHERE k < 4) ORDER 
 query II
 EXPLAIN SELECT i FROM s.rp_sq1 WHERE i < ANY (SELECT k FROM s.rp_sq2 WHERE k < 4) ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query I
 SELECT i FROM s.rp_sq1 WHERE i IN (SELECT k FROM s.rp_sq2 ORDER BY k LIMIT 2) ORDER BY i
@@ -163,7 +163,7 @@ SELECT i FROM s.rp_sq1 WHERE i IN (SELECT k FROM s.rp_sq2 ORDER BY k LIMIT 2) OR
 query II
 EXPLAIN SELECT i FROM s.rp_sq1 WHERE i IN (SELECT k FROM s.rp_sq2 ORDER BY k LIMIT 2) ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 # NULL semantics of IN lists
 query IIII
@@ -179,7 +179,7 @@ SELECT i, n IN (1, 2, NULL), n NOT IN (3, 4), n NOT IN (3, NULL) FROM s.rp_sq1 O
 query II
 EXPLAIN SELECT i, n IN (1, 2, NULL), n NOT IN (3, 4), n NOT IN (3, NULL) FROM s.rp_sq1 ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 # subqueries in FROM
 query II
@@ -192,7 +192,7 @@ SELECT g, MAX(s) FROM (SELECT g, i + n AS s FROM s.rp_sq1) GROUP BY g ORDER BY g
 query II
 EXPLAIN SELECT g, MAX(s) FROM (SELECT g, i + n AS s FROM s.rp_sq1) GROUP BY g ORDER BY g
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query II
 SELECT * FROM (SELECT * FROM (SELECT i, n FROM s.rp_sq1 WHERE i > 1) WHERE n IS NOT NULL) t ORDER BY i
@@ -204,7 +204,7 @@ SELECT * FROM (SELECT * FROM (SELECT i, n FROM s.rp_sq1 WHERE i > 1) WHERE n IS 
 query II
 EXPLAIN SELECT * FROM (SELECT * FROM (SELECT i, n FROM s.rp_sq1 WHERE i > 1) WHERE n IS NOT NULL) t ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query II
 SELECT t.x, t.y FROM (SELECT i, g FROM s.rp_sq1) t(x, y) ORDER BY x
@@ -219,7 +219,7 @@ SELECT t.x, t.y FROM (SELECT i, g FROM s.rp_sq1) t(x, y) ORDER BY x
 query II
 EXPLAIN SELECT t.x, t.y FROM (SELECT i, g FROM s.rp_sq1) t(x, y) ORDER BY x
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 # correlated subqueries referencing a local table are not pushed down
 statement ok
@@ -233,4 +233,4 @@ SELECT i, (SELECT MAX(w) FROM s.rp_sq2 WHERE k = local_sq.i) FROM local_sq
 query II
 EXPLAIN SELECT i, (SELECT MAX(w) FROM s.rp_sq2 WHERE k = local_sq.i) FROM local_sq
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*

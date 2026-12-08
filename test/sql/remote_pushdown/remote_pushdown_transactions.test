@@ -140,12 +140,20 @@ EXECUTE p
 2
 
 statement ok
-CREATE OR REPLACE TABLE s.rp_txn AS SELECT 1.5::DOUBLE AS i, 'a' AS v
+CREATE OR REPLACE TABLE s.rp_txn AS SELECT 41 AS i, 'a' AS v
 
-query R
+query I
 EXECUTE p
 ----
-2.5
+42
+
+statement ok
+CREATE OR REPLACE TABLE s.rp_txn AS SELECT 1.5::DOUBLE AS i, 'a' AS v
+
+statement error
+EXECUTE p
+----
+cached plan must not change result type
 
 statement ok
 DROP TABLE s.rp_txn

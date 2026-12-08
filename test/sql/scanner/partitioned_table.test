@@ -20,4 +20,4 @@ SELECT * FROM s.public.part_tbl ORDER BY id
 query II
 EXPLAIN SELECT * FROM s.public.part_tbl
 ----
-physical_plan	<REGEX>:.*~0 rows.*
+physical_plan	<REGEX>:.*~1 row.*

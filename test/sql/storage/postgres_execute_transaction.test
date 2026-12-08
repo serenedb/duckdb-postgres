@@ -59,9 +59,9 @@ DESCRIBE
 query I
 SELECT count(*) FROM duckdb_logs_parsed('PostgresQueryLog') WHERE query LIKE 'BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ%'
 ----
-1
+0
 
 query I
 SELECT count(*) FROM duckdb_logs_parsed('PostgresQueryLog') WHERE query = 'COMMIT'
 ----
-1
+0

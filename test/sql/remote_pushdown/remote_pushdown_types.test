@@ -55,7 +55,7 @@ SELECT ip, COUNT(*) FROM s.rp_types GROUP BY ip ORDER BY ip
 query II
 EXPLAIN SELECT ip, COUNT(*) FROM s.rp_types GROUP BY ip ORDER BY ip
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query IIIII
 SELECT MIN(j), MAX(js), MAX(b), MIN(c), string_agg(ip, ',' ORDER BY ip) FROM s.rp_types
@@ -65,7 +65,7 @@ SELECT MIN(j), MAX(js), MAX(b), MIN(c), string_agg(ip, ',' ORDER BY ip) FROM s.r
 query II
 EXPLAIN SELECT MIN(j), MAX(js), MAX(b), MIN(c), string_agg(ip, ',' ORDER BY ip) FROM s.rp_types
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query IIII
 SELECT id, length(ip), j || '!', lower(js) FROM s.rp_types ORDER BY id
@@ -77,7 +77,7 @@ SELECT id, length(ip), j || '!', lower(js) FROM s.rp_types ORDER BY id
 query II
 EXPLAIN SELECT id, length(ip), j || '!', lower(js) FROM s.rp_types ORDER BY id
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query IIIII
 SELECT id, c, length(c), c || '!', c = 'ab' FROM s.rp_types ORDER BY id
@@ -89,7 +89,7 @@ SELECT id, c, length(c), c || '!', c = 'ab' FROM s.rp_types ORDER BY id
 query II
 EXPLAIN SELECT id, c, length(c), c || '!', c = 'ab' FROM s.rp_types ORDER BY id
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 # unconstrained NUMERIC values are read as DOUBLE
 query III

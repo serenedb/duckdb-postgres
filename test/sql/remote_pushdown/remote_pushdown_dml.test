@@ -22,7 +22,7 @@ INSERT INTO s.rp_dml_src VALUES (1, 'src1'), (2, 'src2'), (5, 'src5')
 query II
 EXPLAIN INSERT INTO s.rp_dml VALUES (1, 'a', 1.5, '2024-01-01', 1.255), (2, 'b', 2, NULL, DEFAULT)
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*INSERT INTO "public"."rp_dml" \("id", "v", "n", "d", "dec"\) VALUES \(1, 'a', CAST\('1.5' AS DOUBLE PRECISION\), DATE '2024-01-01', CAST\('1.26' AS NUMERIC\(10,2\)\)\), \(2, 'b', CAST\('2.0' AS DOUBLE PRECISION\), NULL, DEFAULT\).*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*INSERT INTO "public"."rp_dml" \("id", "v", "n", "d", "dec"\) VALUES \(1, 'a', CAST\('1.5' AS DOUBLE PRECISION\), DATE '2024-01-01', CAST\('1.26' AS NUMERIC\(10,2\)\)\), \(2, 'b', CAST\('2' AS DOUBLE PRECISION\), NULL, DEFAULT\).*
 
 # the statement returns the number of affected rows, like a regular INSERT
 query I
@@ -44,7 +44,7 @@ INSERT INTO s.rp_dml (v, id) VALUES ('c', 3), ('d', 4)
 query II
 EXPLAIN INSERT INTO s.rp_dml (id, v) SELECT id + 10, v FROM s.rp_dml_src
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*INSERT INTO "public"."rp_dml" \("id", "v"\) SELECT.*FROM "public"."rp_dml_src".*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*INSERT INTO "public"."rp_dml" \("id", "v"\) SELECT.*FROM "public"."rp_dml_src".*
 
 query I
 INSERT INTO s.rp_dml (id, v) SELECT id + 10, v FROM s.rp_dml_src
@@ -71,7 +71,7 @@ SELECT * FROM s.rp_dml ORDER BY id
 query II
 EXPLAIN UPDATE s.rp_dml SET n = id * 2, v = v || '!' WHERE id > 10
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*UPDATE "public"."rp_dml" SET "n" = .*, "v" = \("v" \|\| '!'\) WHERE \("id" > 10\).*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*UPDATE "public"."rp_dml" SET "n" = .*, "v" = \("v" \|\| '!'\) WHERE \("id" > 10\).*
 
 query I
 UPDATE s.rp_dml SET n = id * 2, v = v || '!' WHERE id > 10
@@ -121,7 +121,7 @@ DELETE FROM s.rp_dml WHERE id = 30 RETURNING id, v
 query II
 EXPLAIN DELETE FROM s.rp_dml WHERE id >= 20
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*DELETE FROM "public"."rp_dml" WHERE \("id" >= 20\).*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*DELETE FROM "public"."rp_dml" WHERE \("id" >= 20\).*
 
 query I
 DELETE FROM s.rp_dml WHERE id >= 20
@@ -146,7 +146,7 @@ SELECT id FROM s.rp_dml ORDER BY id
 query II
 EXPLAIN INSERT INTO s.rp_dml (id, v) VALUES (1, 'conflict') ON CONFLICT (id) DO UPDATE SET v = excluded.v || '_updated', n = rp_dml.n + 100
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*ON CONFLICT \("id"\) DO UPDATE SET "v" = .*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*ON CONFLICT \("id"\) DO UPDATE SET "v" = .*
 
 statement ok
 INSERT INTO s.rp_dml (id, v) VALUES (1, 'conflict') ON CONFLICT (id) DO UPDATE SET v = excluded.v || '_updated', n = rp_dml.n + 100
@@ -161,7 +161,7 @@ INSERT OR IGNORE INTO s.rp_dml (id, v) VALUES (3, 'ignored'), (5, 'five')
 query II
 EXPLAIN INSERT OR REPLACE INTO s.rp_dml (id, v, n) VALUES (4, 'replaced', 0)
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*ON CONFLICT \("id"\) DO UPDATE SET "v" = "excluded"."v", "n" = "excluded"."n".*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*ON CONFLICT \("id"\) DO UPDATE SET "v" = "excluded"."v", "n" = "excluded"."n".*
 
 statement ok
 INSERT OR REPLACE INTO s.rp_dml (id, v, n) VALUES (4, 'replaced', 0)
@@ -202,19 +202,19 @@ CREATE TABLE local_dml AS SELECT 1 AS id
 query II
 EXPLAIN UPDATE s.rp_dml SET v = 'local' WHERE id IN (SELECT id FROM local_dml)
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 # but the query that is inserted can be pushed down on its own
 query II
 EXPLAIN INSERT INTO local_dml SELECT MAX(id) FROM s.rp_dml
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 # DML with constructs that cannot be translated is executed locally
 query II
 EXPLAIN UPDATE s.rp_dml SET n = n % 1.5::DOUBLE
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 statement ok
 UPDATE s.rp_dml SET n = n % 1.5::DOUBLE
@@ -232,7 +232,7 @@ SELECT id, n FROM s.rp_dml ORDER BY id
 query II
 EXPLAIN INSERT INTO s.rp_dml BY NAME SELECT 6 AS id
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 # DML is never pushed down into read-only databases
 statement ok
@@ -271,7 +271,7 @@ CALL postgres_clear_cache()
 query II
 EXPLAIN INSERT INTO s.rp_dml_defaults VALUES (NULL, 1, NULL, NULL), (DEFAULT, 2, DEFAULT, 'x')
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*INSERT INTO "public"."rp_dml_defaults" \("id", "v", "e"\) VALUES \(DEFAULT, 1, DEFAULT\), \(DEFAULT, 2, 'x'\).*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*INSERT INTO "public"."rp_dml_defaults" \("id", "v", "e"\) VALUES \(DEFAULT, 1, DEFAULT\), \(DEFAULT, 2, 'x'\).*
 
 statement ok
 INSERT INTO s.rp_dml_defaults VALUES (NULL, 1, NULL, NULL), (DEFAULT, 2, DEFAULT, 'x')
@@ -289,7 +289,7 @@ generated column
 query II
 EXPLAIN INSERT INTO s.rp_dml_defaults (v, e) SELECT v + 10, NULL FROM s.rp_dml_defaults
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 statement ok
 INSERT INTO s.rp_dml_defaults (v, e) SELECT v + 10, NULL FROM s.rp_dml_defaults
@@ -297,7 +297,7 @@ INSERT INTO s.rp_dml_defaults (v, e) SELECT v + 10, NULL FROM s.rp_dml_defaults
 query II
 EXPLAIN INSERT INTO s.rp_dml_defaults (v) SELECT v + 10 FROM s.rp_dml_defaults
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query IIII
 SELECT * FROM s.rp_dml_defaults ORDER BY id
@@ -331,7 +331,7 @@ INSERT INTO s.rp_dml_types VALUES (1, '{"a": 1}', 'ok'), (2, NULL, NULL)
 query II
 EXPLAIN UPDATE s.rp_dml_types SET j = '[' || id || ']', m = 'happy' WHERE id = 2
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*SET "j" = CAST\(.* AS "pg_catalog"."json"\), "m" = 'happy'.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*SET "j" = CAST\(.* AS "pg_catalog"."json"\), "m" = 'happy'.*
 
 statement ok
 UPDATE s.rp_dml_types SET j = '[' || id || ']', m = 'happy' WHERE id = 2
@@ -353,7 +353,7 @@ Could not convert
 query II
 EXPLAIN INSERT INTO s.rp_dml (id, v) VALUES (1, 'first'), (1, 'second') ON CONFLICT (id) DO UPDATE SET v = excluded.v
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 statement ok
 INSERT INTO s.rp_dml (id, v) VALUES (1, 'first'), (1, 'second') ON CONFLICT (id) DO UPDATE SET v = excluded.v
@@ -370,7 +370,7 @@ UPDATE s.rp_dml_types SET m = 'happy' WHERE id = 1
 query II
 EXPLAIN INSERT INTO s.rp_dml_types VALUES (2, NULL, 'sad') ON CONFLICT (id) DO UPDATE SET m = excluded.m WHERE m = 'happy'
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*DO UPDATE SET "m" = "excluded"."m" WHERE \(CAST\("rp_dml_types"."m" AS TEXT\) = 'happy'\).*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*DO UPDATE SET "m" = "excluded"."m" WHERE \(CAST\("rp_dml_types"."m" AS TEXT\) = 'happy'\).*
 
 statement ok
 INSERT INTO s.rp_dml_types VALUES (2, NULL, 'sad') ON CONFLICT (id) DO UPDATE SET m = excluded.m WHERE m = 'happy'

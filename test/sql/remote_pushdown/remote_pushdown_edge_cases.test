@@ -29,7 +29,7 @@ NULL	0	NULL
 query II
 EXPLAIN SELECT SUM(i), COUNT(*), MAX(v) FROM s.rp_edge WHERE i > 100
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query II rowsort
 SELECT g, COUNT(*) FROM (SELECT i % 2 AS g FROM s.rp_edge) WHERE g > 5 GROUP BY g
@@ -38,7 +38,7 @@ SELECT g, COUNT(*) FROM (SELECT i % 2 AS g FROM s.rp_edge) WHERE g > 5 GROUP BY 
 query II
 EXPLAIN SELECT g, COUNT(*) FROM (SELECT i % 2 AS g FROM s.rp_edge) WHERE g > 5 GROUP BY g
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 # aggregates over NULLs
 query IIIIII
@@ -49,7 +49,7 @@ SELECT SUM(n), AVG(n), MIN(n), COUNT(n), COUNT(*), string_agg(CAST(n AS VARCHAR)
 query II
 EXPLAIN SELECT SUM(n), AVG(n), MIN(n), COUNT(n), COUNT(*), string_agg(CAST(n AS VARCHAR), ',' ORDER BY n) FROM s.rp_edge
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query II rowsort
 SELECT SUM(n), AVG(n) FROM s.rp_edge WHERE n IS NULL
@@ -59,7 +59,7 @@ NULL	NULL
 query II
 EXPLAIN SELECT SUM(n), AVG(n) FROM s.rp_edge WHERE n IS NULL
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 # three-valued logic
 query IIIIIII
@@ -75,7 +75,7 @@ SELECT i, n > 2, NOT (n > 2), n > 2 OR i > 3, n > 2 AND i > 3, n = NULL, n IS NU
 query II
 EXPLAIN SELECT i, n > 2, NOT (n > 2), n > 2 OR i > 3, n > 2 AND i > 3, n = NULL, n IS NULL FROM s.rp_edge ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query I
 SELECT i FROM s.rp_edge WHERE NOT (n IN (1, 2)) ORDER BY i
@@ -86,7 +86,7 @@ SELECT i FROM s.rp_edge WHERE NOT (n IN (1, 2)) ORDER BY i
 query II
 EXPLAIN SELECT i FROM s.rp_edge WHERE NOT (n IN (1, 2)) ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query I
 SELECT i FROM s.rp_edge WHERE n NOT IN (SELECT n FROM s.rp_edge WHERE n > 3) ORDER BY i
@@ -97,7 +97,7 @@ SELECT i FROM s.rp_edge WHERE n NOT IN (SELECT n FROM s.rp_edge WHERE n > 3) ORD
 query II
 EXPLAIN SELECT i FROM s.rp_edge WHERE n NOT IN (SELECT n FROM s.rp_edge WHERE n > 3) ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 # constant expressions are evaluated locally
 query IIII
@@ -113,7 +113,7 @@ SELECT i + (2 * 3), CAST('2024-01-01' AS DATE) + 1, 'abc' || 'def', length('hell
 query II
 EXPLAIN SELECT i + (2 * 3), CAST('2024-01-01' AS DATE) + 1, 'abc' || 'def', length('hello') FROM s.rp_edge ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query I
 SELECT i FROM s.rp_edge WHERE i > abs(-2) ORDER BY i
@@ -125,7 +125,7 @@ SELECT i FROM s.rp_edge WHERE i > abs(-2) ORDER BY i
 query II
 EXPLAIN SELECT i FROM s.rp_edge WHERE i > abs(-2) ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 # value functions are evaluated locally once
 query I rowsort
@@ -147,7 +147,7 @@ SELECT COUNT(*) FROM s.rp_edge WHERE random() < 2
 query II
 EXPLAIN SELECT COUNT(*) FROM s.rp_edge WHERE random() < 2
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 query I rowsort
 SELECT COUNT(gen_random_uuid()) FROM s.rp_edge
@@ -157,7 +157,7 @@ SELECT COUNT(gen_random_uuid()) FROM s.rp_edge
 query II
 EXPLAIN SELECT COUNT(gen_random_uuid()) FROM s.rp_edge
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 # macros
 statement ok
@@ -176,7 +176,7 @@ SELECT rp_double(i) FROM s.rp_edge ORDER BY i
 query II
 EXPLAIN SELECT rp_double(i) FROM s.rp_edge ORDER BY i
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 query I
 SELECT i + rp_double(21) FROM s.rp_edge ORDER BY i
@@ -191,7 +191,7 @@ SELECT i + rp_double(21) FROM s.rp_edge ORDER BY i
 query II
 EXPLAIN SELECT i + rp_double(21) FROM s.rp_edge ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 # integer overflow raises an error in both systems
 statement error
@@ -213,7 +213,7 @@ SELECT i, i / 0, n / 0, 0 / n FROM s.rp_edge ORDER BY i
 query II
 EXPLAIN SELECT i, i / 0, n / 0, 0 / n FROM s.rp_edge ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 # integer division by zero raises an error in both systems
 statement error
@@ -235,7 +235,7 @@ SELECT ((((i + 1) * 2) - 3) * (i + 4)) % 7, CASE WHEN i > 1 THEN CASE WHEN i > 3
 query II
 EXPLAIN SELECT ((((i + 1) * 2) - 3) * (i + 4)) % 7, CASE WHEN i > 1 THEN CASE WHEN i > 3 THEN 'big' ELSE 'mid' END ELSE 'small' END FROM s.rp_edge ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 # strings with quotes / backslashes / unicode
 query IIII
@@ -251,7 +251,7 @@ SELECT i, v || '''quoted''', v || E'\\backslash\\', v || '🦆' FROM s.rp_edge W
 query II
 EXPLAIN SELECT i, v || '''quoted''', v || E'\\backslash\\', v || '🦆' FROM s.rp_edge WHERE v <> 'it''s' ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query I rowsort
 SELECT COUNT(*) FROM s.rp_edge WHERE v LIKE '%\\%' OR v LIKE 'v_'
@@ -261,7 +261,7 @@ SELECT COUNT(*) FROM s.rp_edge WHERE v LIKE '%\\%' OR v LIKE 'v_'
 query II
 EXPLAIN SELECT COUNT(*) FROM s.rp_edge WHERE v LIKE '%\\%' OR v LIKE 'v_'
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 # DISTINCT on expressions
 query II
@@ -275,7 +275,7 @@ SELECT DISTINCT i % 2, n IS NULL FROM s.rp_edge ORDER BY ALL
 query II
 EXPLAIN SELECT DISTINCT i % 2, n IS NULL FROM s.rp_edge ORDER BY ALL
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 # LIMIT 0
 query I
@@ -285,7 +285,7 @@ SELECT i FROM s.rp_edge ORDER BY i LIMIT 0
 query II
 EXPLAIN SELECT i FROM s.rp_edge ORDER BY i LIMIT 0
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 # subquery in the SELECT list returning no rows
 query II
@@ -301,4 +301,4 @@ SELECT i, (SELECT n FROM s.rp_edge e2 WHERE e2.i = rp_edge.i + 100) FROM s.rp_ed
 query II
 EXPLAIN SELECT i, (SELECT n FROM s.rp_edge e2 WHERE e2.i = rp_edge.i + 100) FROM s.rp_edge ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*

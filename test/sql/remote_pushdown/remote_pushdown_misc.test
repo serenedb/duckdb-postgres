@@ -35,7 +35,7 @@ SELECT i FROM s.rp_misc ORDER BY i OFFSET 8
 query II
 EXPLAIN SELECT i FROM s.rp_misc ORDER BY i OFFSET 8
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query I
 SELECT i FROM s.rp_misc ORDER BY i LIMIT 20 PERCENT
@@ -46,7 +46,7 @@ SELECT i FROM s.rp_misc ORDER BY i LIMIT 20 PERCENT
 query II
 EXPLAIN SELECT i FROM s.rp_misc ORDER BY i LIMIT 20 PERCENT
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 # DISTINCT / DISTINCT ON
 query II
@@ -83,7 +83,7 @@ SELECT DISTINCT ON (g) g, i FROM s.rp_misc ORDER BY g, i DESC
 query II
 EXPLAIN SELECT DISTINCT ON (g) g, i FROM s.rp_misc ORDER BY g, i DESC
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 # CASE expressions
 query III
@@ -120,7 +120,7 @@ SELECT i FROM s.rp_misc WHERE v IS DISTINCT FROM 'v1' AND v IS NOT DISTINCT FROM
 query II
 EXPLAIN SELECT i FROM s.rp_misc WHERE v IS DISTINCT FROM 'v1' AND v IS NOT DISTINCT FROM v ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query I
 SELECT i FROM s.rp_misc WHERE i BETWEEN 2 AND 6 AND i NOT BETWEEN 3 AND 4 ORDER BY i
@@ -132,7 +132,7 @@ SELECT i FROM s.rp_misc WHERE i BETWEEN 2 AND 6 AND i NOT BETWEEN 3 AND 4 ORDER 
 query II
 EXPLAIN SELECT i FROM s.rp_misc WHERE i BETWEEN 2 AND 6 AND i NOT BETWEEN 3 AND 4 ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query I
 SELECT i FROM s.rp_misc WHERE (i > 7) IS TRUE OR (v IS NULL) IS NOT FALSE ORDER BY i
@@ -145,7 +145,7 @@ SELECT i FROM s.rp_misc WHERE (i > 7) IS TRUE OR (v IS NULL) IS NOT FALSE ORDER 
 query II
 EXPLAIN SELECT i FROM s.rp_misc WHERE (i > 7) IS TRUE OR (v IS NULL) IS NOT FALSE ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query III
 SELECT i, NOT (i > 3 AND g = 1), i > 3 OR v IS NULL FROM s.rp_misc ORDER BY i
@@ -164,7 +164,7 @@ SELECT i, NOT (i > 3 AND g = 1), i > 3 OR v IS NULL FROM s.rp_misc ORDER BY i
 query II
 EXPLAIN SELECT i, NOT (i > 3 AND g = 1), i > 3 OR v IS NULL FROM s.rp_misc ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query III
 SELECT i, COALESCE(v, 'none'), ifnull(v, '-') FROM s.rp_misc ORDER BY i
@@ -183,9 +183,8 @@ SELECT i, COALESCE(v, 'none'), ifnull(v, '-') FROM s.rp_misc ORDER BY i
 query II
 EXPLAIN SELECT i, COALESCE(v, 'none'), ifnull(v, '-') FROM s.rp_misc ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
-# NULLIF is a macro in DuckDB - macros from local catalogs prevent pushdown
 query II
 SELECT i, NULLIF(g, 0) FROM s.rp_misc ORDER BY i
 ----
@@ -203,7 +202,7 @@ SELECT i, NULLIF(g, 0) FROM s.rp_misc ORDER BY i
 query II
 EXPLAIN SELECT i, NULLIF(g, 0) FROM s.rp_misc ORDER BY i
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*nullif\("g", 0\).*
 
 # select-list aliases can be used in GROUP BY / ORDER BY, but not in the WHERE clause in Postgres
 query II
@@ -215,7 +214,7 @@ SELECT i % 2 AS parity, COUNT(*) FROM s.rp_misc GROUP BY parity ORDER BY parity
 query II
 EXPLAIN SELECT i % 2 AS parity, COUNT(*) FROM s.rp_misc GROUP BY parity ORDER BY parity
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query I
 SELECT i * 2 AS doubled FROM s.rp_misc WHERE doubled > 10 ORDER BY doubled
@@ -228,7 +227,7 @@ SELECT i * 2 AS doubled FROM s.rp_misc WHERE doubled > 10 ORDER BY doubled
 query II
 EXPLAIN SELECT i * 2 AS doubled FROM s.rp_misc WHERE doubled > 10 ORDER BY doubled
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 query II
 SELECT i * 2 AS doubled, doubled + 1 FROM s.rp_misc ORDER BY i
@@ -247,7 +246,7 @@ SELECT i * 2 AS doubled, doubled + 1 FROM s.rp_misc ORDER BY i
 query II
 EXPLAIN SELECT i * 2 AS doubled, doubled + 1 FROM s.rp_misc ORDER BY i
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 # an alias that shadows a real column - whether the WHERE clause references the alias or the column cannot be
 # determined before binding, so the query is conservatively executed locally
@@ -262,7 +261,7 @@ SELECT g AS i FROM s.rp_misc WHERE i > 5 ORDER BY 1
 query II
 EXPLAIN SELECT g AS i FROM s.rp_misc WHERE i > 5 ORDER BY 1
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 query II
 SELECT i, g AS i2 FROM s.rp_misc WHERE i > 5 ORDER BY 1
@@ -275,7 +274,7 @@ SELECT i, g AS i2 FROM s.rp_misc WHERE i > 5 ORDER BY 1
 query II
 EXPLAIN SELECT i, g AS i2 FROM s.rp_misc WHERE i > 5 ORDER BY 1
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 # queries without remote tables are not pushed down
 query I rowsort
@@ -286,7 +285,7 @@ SELECT 42
 query II
 EXPLAIN SELECT 42
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 # DuckDB-specific constructs are executed locally
 query II
@@ -306,7 +305,7 @@ SELECT * EXCLUDE (v) FROM s.rp_misc ORDER BY i
 query II
 EXPLAIN SELECT * EXCLUDE (v) FROM s.rp_misc ORDER BY i
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 query II
 SELECT COLUMNS('i|g') FROM s.rp_misc ORDER BY i
@@ -325,7 +324,7 @@ SELECT COLUMNS('i|g') FROM s.rp_misc ORDER BY i
 query II
 EXPLAIN SELECT COLUMNS('i|g') FROM s.rp_misc ORDER BY i
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 query I rowsort
 SELECT i FROM s.rp_misc USING SAMPLE 100%
@@ -344,7 +343,7 @@ SELECT i FROM s.rp_misc USING SAMPLE 100%
 query II
 EXPLAIN SELECT i FROM s.rp_misc USING SAMPLE 100%
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 query I rowsort
 SELECT TRY(i // 0) FROM s.rp_misc
@@ -363,7 +362,7 @@ NULL
 query II
 EXPLAIN SELECT TRY(i // 0) FROM s.rp_misc
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 query I
 SELECT [i, g] FROM s.rp_misc ORDER BY i
@@ -382,7 +381,7 @@ SELECT [i, g] FROM s.rp_misc ORDER BY i
 query II
 EXPLAIN SELECT [i, g] FROM s.rp_misc ORDER BY i
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 query I
 SELECT {'a': i} FROM s.rp_misc ORDER BY i
@@ -401,7 +400,7 @@ SELECT {'a': i} FROM s.rp_misc ORDER BY i
 query II
 EXPLAIN SELECT {'a': i} FROM s.rp_misc ORDER BY i
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 query I
 SELECT i::VARCHAR COLLATE nocase FROM s.rp_misc ORDER BY i
@@ -420,4 +419,4 @@ SELECT i::VARCHAR COLLATE nocase FROM s.rp_misc ORDER BY i
 query II
 EXPLAIN SELECT i::VARCHAR COLLATE nocase FROM s.rp_misc ORDER BY i
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*

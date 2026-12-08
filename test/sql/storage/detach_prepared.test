@@ -58,7 +58,7 @@ DEALLOCATE p1
 statement error
 EXECUTE p1
 ----
-Binder Error: Prepared statement "p1" does not exist
+Binder Error: prepared statement "p1" does not exist
 
 statement ok
 DETACh s
@@ -120,7 +120,7 @@ DEALLOCATE p2
 statement error
 EXECUTE p2
 ----
-Binder Error: Prepared statement "p2" does not exist
+Binder Error: prepared statement "p2" does not exist
 
 statement ok
 DETACh s

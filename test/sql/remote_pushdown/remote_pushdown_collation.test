@@ -53,7 +53,7 @@ SELECT id, v FROM s.rp_coll ORDER BY v DESC NULLS FIRST, id
 query II
 EXPLAIN SELECT id, v FROM s.rp_coll ORDER BY v DESC NULLS FIRST, id
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query I
 SELECT v || '!' AS w FROM s.rp_coll ORDER BY w
@@ -72,7 +72,7 @@ NULL
 query II
 EXPLAIN SELECT v || '!' AS w FROM s.rp_coll ORDER BY w
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query II
 SELECT v || '?' AS w, id FROM s.rp_coll ORDER BY 1, 2
@@ -91,7 +91,7 @@ NULL	8
 query II
 EXPLAIN SELECT v || '?' AS w, id FROM s.rp_coll ORDER BY 1, 2
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 # positions into the columns of a star - the type of the column is only known once the star is expanded
 query III
@@ -125,7 +125,7 @@ SELECT * FROM s.rp_coll ORDER BY 3, 1
 query II
 EXPLAIN SELECT * FROM s.rp_coll ORDER BY 3, 1
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*ORDER BY 3 ASC NULLS LAST, 1 ASC NULLS LAST.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*ORDER BY 3 ASC NULLS LAST, 1 ASC NULLS LAST.*
 
 query IIII
 SELECT g * 10 AS h, * FROM s.rp_coll WHERE id <= 4 ORDER BY 1, 2
@@ -147,7 +147,7 @@ b!	4	b	2
 query II
 EXPLAIN SELECT v || '!' AS w, * FROM s.rp_coll WHERE id <= 4 ORDER BY 1
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query III
 SELECT * FROM s.rp_coll WHERE id <= 2 UNION ALL SELECT * FROM s.rp_coll WHERE id >= 9 ORDER BY 1 DESC
@@ -160,7 +160,7 @@ SELECT * FROM s.rp_coll WHERE id <= 2 UNION ALL SELECT * FROM s.rp_coll WHERE id
 query II
 EXPLAIN SELECT * FROM s.rp_coll WHERE id <= 2 UNION ALL SELECT * FROM s.rp_coll WHERE id >= 9 ORDER BY 1 DESC
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*ORDER BY 1 DESC NULLS LAST.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*ORDER BY 1 DESC NULLS LAST.*
 
 # positions into a star of a correlated subquery - it cannot be bound on its own, so the types of the columns are unknown
 query III
@@ -195,7 +195,7 @@ SELECT g, max(v) AS mx, min(v) AS mn FROM s.rp_coll GROUP BY g ORDER BY ALL
 query II
 EXPLAIN SELECT g, max(v) AS mx, min(v) AS mn FROM s.rp_coll GROUP BY g ORDER BY ALL
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query II
 SELECT id, v FROM s.rp_coll WHERE v < 'b' ORDER BY id
@@ -211,7 +211,7 @@ SELECT id, v FROM s.rp_coll WHERE v < 'b' ORDER BY id
 query II
 EXPLAIN SELECT id, v FROM s.rp_coll WHERE v < 'b' ORDER BY id
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query I
 SELECT id FROM s.rp_coll WHERE v BETWEEN 'B' AND 'a' ORDER BY id
@@ -224,7 +224,7 @@ SELECT id FROM s.rp_coll WHERE v BETWEEN 'B' AND 'a' ORDER BY id
 query II
 EXPLAIN SELECT id FROM s.rp_coll WHERE v BETWEEN 'B' AND 'a' ORDER BY id
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query I
 SELECT id FROM s.rp_coll WHERE v > ANY (SELECT v FROM s.rp_coll WHERE id IN (1, 2)) ORDER BY id
@@ -240,7 +240,7 @@ SELECT id FROM s.rp_coll WHERE v > ANY (SELECT v FROM s.rp_coll WHERE id IN (1, 
 query II
 EXPLAIN SELECT id FROM s.rp_coll WHERE v > ANY (SELECT v FROM s.rp_coll WHERE id IN (1, 2)) ORDER BY id
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query III
 SELECT id, greatest(v, 'a'), least(v, 'Z') FROM s.rp_coll ORDER BY id
@@ -259,7 +259,7 @@ SELECT id, greatest(v, 'a'), least(v, 'Z') FROM s.rp_coll ORDER BY id
 query II
 EXPLAIN SELECT id, greatest(v, 'a'), least(v, 'Z') FROM s.rp_coll ORDER BY id
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query IIII
 SELECT g, string_agg(v, ',' ORDER BY v), arg_min(id, v), arg_max(id, v) FROM s.rp_coll GROUP BY g ORDER BY g
@@ -270,7 +270,7 @@ SELECT g, string_agg(v, ',' ORDER BY v), arg_min(id, v), arg_max(id, v) FROM s.r
 query II
 EXPLAIN SELECT g, string_agg(v, ',' ORDER BY v), arg_min(id, v), arg_max(id, v) FROM s.rp_coll GROUP BY g ORDER BY g
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query II rowsort
 SELECT median(v), quantile_disc(v, 0.25) FROM s.rp_coll
@@ -280,7 +280,7 @@ a	Z
 query II
 EXPLAIN SELECT median(v), quantile_disc(v, 0.25) FROM s.rp_coll
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query IIII
 SELECT id, v, row_number() OVER (ORDER BY v), max(v) OVER (PARTITION BY g ORDER BY id) FROM s.rp_coll ORDER BY id
@@ -299,7 +299,7 @@ SELECT id, v, row_number() OVER (ORDER BY v), max(v) OVER (PARTITION BY g ORDER 
 query II
 EXPLAIN SELECT id, v, row_number() OVER (ORDER BY v), max(v) OVER (PARTITION BY g ORDER BY id) FROM s.rp_coll ORDER BY id
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query II
 SELECT DISTINCT ON (g) g, v FROM s.rp_coll ORDER BY g, v
@@ -318,7 +318,7 @@ SELECT a.id, b.id FROM s.rp_coll a JOIN s.rp_coll b ON a.v < b.v WHERE a.id = 1 
 query II
 EXPLAIN SELECT a.id, b.id FROM s.rp_coll a JOIN s.rp_coll b ON a.v < b.v WHERE a.id = 1 ORDER BY 1, 2
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query II
 SELECT id, v FROM s.rp_coll WHERE CASE WHEN v >= 'a' THEN true ELSE false END ORDER BY id
@@ -332,7 +332,7 @@ SELECT id, v FROM s.rp_coll WHERE CASE WHEN v >= 'a' THEN true ELSE false END OR
 query II
 EXPLAIN SELECT id, v FROM s.rp_coll WHERE CASE WHEN v >= 'a' THEN true ELSE false END ORDER BY id
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 statement ok
 CREATE OR REPLACE TABLE s.rp_coll_list AS SELECT id, [v, 'x'] AS l FROM (VALUES (1, 'a'), (2, 'B'), (3, '_x'), (4, NULL)) t(id, v)
@@ -348,7 +348,7 @@ SELECT id, l FROM s.rp_coll_list ORDER BY l, id
 query II
 EXPLAIN SELECT id, l FROM s.rp_coll_list ORDER BY l, id
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query I
 SELECT id FROM s.rp_coll_list WHERE l > ['B', 'x'] ORDER BY id
@@ -374,7 +374,7 @@ NULL
 query II
 EXPLAIN WITH c AS (SELECT v FROM s.rp_coll) SELECT v FROM c ORDER BY v
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query I
 SELECT * FROM (SELECT v FROM s.rp_coll ORDER BY v LIMIT 4) ORDER BY v
@@ -387,7 +387,7 @@ _x
 query II
 EXPLAIN SELECT * FROM (SELECT v FROM s.rp_coll ORDER BY v LIMIT 4) ORDER BY v
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 # set operations, DISTINCT and DISTINCT aggregates cannot pin the collation of string keys - with such a database
 # collation they are executed locally
@@ -492,7 +492,7 @@ SELECT id FROM s.rp_coll WHERE v = 'b' ORDER BY id
 query II
 EXPLAIN SELECT id FROM s.rp_coll WHERE v = 'b' ORDER BY id
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 query I
 SELECT count(DISTINCT v) FROM s.rp_coll WHERE v IN ('a', 'A', 'b', 'B')

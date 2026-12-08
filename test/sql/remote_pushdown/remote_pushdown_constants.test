@@ -28,7 +28,7 @@ SELECT i, true, false, NULL, 42, -42, 2147483648, -9223372036854775808, 99999999
 query II
 EXPLAIN SELECT i, true, false, NULL, 42, -42, 2147483648, -9223372036854775808, 99999999999999999999999999999999999999, 1.5, -0.001, 123456789012345678.123 FROM s.rp_const
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query IIII rowsort
 SELECT typeof(42), typeof(2147483648), typeof(1.5), typeof(99999999999999999999999999999999999999) FROM s.rp_const
@@ -43,7 +43,7 @@ SELECT i, 1.5::DOUBLE, -0.0::DOUBLE, 'inf'::DOUBLE, '-inf'::DOUBLE, 'nan'::DOUBL
 query II
 EXPLAIN SELECT i, 1.5::DOUBLE, -0.0::DOUBLE, 'inf'::DOUBLE, '-inf'::DOUBLE, 'nan'::DOUBLE, 1e300::DOUBLE, 1.5::FLOAT, 0.1::FLOAT FROM s.rp_const
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query IIII rowsort
 SELECT i, 1.25::DECIMAL(4,2), 99999999999999999999999999999999999999::DECIMAL(38,0), -0.5::DECIMAL(3,2) FROM s.rp_const
@@ -53,7 +53,7 @@ SELECT i, 1.25::DECIMAL(4,2), 99999999999999999999999999999999999999::DECIMAL(38
 query II
 EXPLAIN SELECT i, 1.25::DECIMAL(4,2), 99999999999999999999999999999999999999::DECIMAL(38,0), -0.5::DECIMAL(3,2) FROM s.rp_const
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query IIIIII rowsort
 SELECT i, 'text', '', 'it''s', 'back\slash', 'ünïcödé 🦆' FROM s.rp_const
@@ -63,7 +63,7 @@ SELECT i, 'text', '', 'it''s', 'back\slash', 'ünïcödé 🦆' FROM s.rp_const
 query II
 EXPLAIN SELECT i, 'text', '', 'it''s', 'back\slash', 'ünïcödé 🦆' FROM s.rp_const
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query IIIIII rowsort
 SELECT i, DATE '2024-02-29', DATE '0001-01-01', DATE '9999-12-31', 'infinity'::DATE, '-infinity'::DATE FROM s.rp_const
@@ -73,7 +73,7 @@ SELECT i, DATE '2024-02-29', DATE '0001-01-01', DATE '9999-12-31', 'infinity'::D
 query II
 EXPLAIN SELECT i, DATE '2024-02-29', DATE '0001-01-01', DATE '9999-12-31', 'infinity'::DATE, '-infinity'::DATE FROM s.rp_const
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query IIII rowsort
 SELECT i, TIMESTAMP '2024-02-29 12:34:56.789012', TIMESTAMP '2000-01-01', 'infinity'::TIMESTAMP FROM s.rp_const
@@ -83,7 +83,7 @@ SELECT i, TIMESTAMP '2024-02-29 12:34:56.789012', TIMESTAMP '2000-01-01', 'infin
 query II
 EXPLAIN SELECT i, TIMESTAMP '2024-02-29 12:34:56.789012', TIMESTAMP '2000-01-01', 'infinity'::TIMESTAMP FROM s.rp_const
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query IIII rowsort
 SELECT i, TIME '12:34:56.789', TIME '00:00:00', TIME '23:59:59.999999' FROM s.rp_const
@@ -93,7 +93,7 @@ SELECT i, TIME '12:34:56.789', TIME '00:00:00', TIME '23:59:59.999999' FROM s.rp
 query II
 EXPLAIN SELECT i, TIME '12:34:56.789', TIME '00:00:00', TIME '23:59:59.999999' FROM s.rp_const
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query III rowsort
 SELECT i, TIMESTAMPTZ '2024-02-29 12:34:56+05:30', TIMESTAMPTZ '2000-01-01 00:00:00+00' FROM s.rp_const
@@ -103,17 +103,17 @@ SELECT i, TIMESTAMPTZ '2024-02-29 12:34:56+05:30', TIMESTAMPTZ '2000-01-01 00:00
 query II
 EXPLAIN SELECT i, TIMESTAMPTZ '2024-02-29 12:34:56+05:30', TIMESTAMPTZ '2000-01-01 00:00:00+00' FROM s.rp_const
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query IIIII rowsort
 SELECT i, INTERVAL '1 year 2 months 3 days 04:05:06.789', INTERVAL '-1 day', INTERVAL '36 hours', INTERVAL '0 seconds' FROM s.rp_const
 ----
-1	1 year 2 months 3 days 04:05:06.789	-1 day	36:00:00	00:00:00
+1	1 year 2 mons 3 days 04:05:06.789	-1 days	36:00:00	00:00:00
 
 query II
 EXPLAIN SELECT i, INTERVAL '1 year 2 months 3 days 04:05:06.789', INTERVAL '-1 day', INTERVAL '36 hours', INTERVAL '0 seconds' FROM s.rp_const
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query IIII rowsort
 SELECT i, '\x00\xFF'::BLOB, 'abc'::BLOB, ''::BLOB FROM s.rp_const
@@ -123,7 +123,7 @@ SELECT i, '\x00\xFF'::BLOB, 'abc'::BLOB, ''::BLOB FROM s.rp_const
 query II
 EXPLAIN SELECT i, '\x00\xFF'::BLOB, 'abc'::BLOB, ''::BLOB FROM s.rp_const
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query II rowsort
 SELECT i, UUID '12345678-1234-5678-1234-567812345678' FROM s.rp_const
@@ -133,7 +133,7 @@ SELECT i, UUID '12345678-1234-5678-1234-567812345678' FROM s.rp_const
 query II
 EXPLAIN SELECT i, UUID '12345678-1234-5678-1234-567812345678' FROM s.rp_const
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 # constants used in expressions
 query IIIII rowsort
@@ -144,7 +144,7 @@ SELECT i + 1.5, i * 2.5::DOUBLE, i || 'x', i = 1, DATE '2024-01-01' + i FROM s.r
 query II
 EXPLAIN SELECT i + 1.5, i * 2.5::DOUBLE, i || 'x', i = 1, DATE '2024-01-01' + i FROM s.rp_const
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 # constants that cannot be represented in Postgres are not pushed down
 query II rowsort
@@ -155,7 +155,7 @@ SELECT i, DATE '-0044-03-15' FROM s.rp_const
 query II
 EXPLAIN SELECT i, DATE '-0044-03-15' FROM s.rp_const
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 query II rowsort
 SELECT i, TIMESTAMP '10000-01-01 00:00:00' FROM s.rp_const
@@ -165,7 +165,7 @@ SELECT i, TIMESTAMP '10000-01-01 00:00:00' FROM s.rp_const
 query II
 EXPLAIN SELECT i, TIMESTAMP '10000-01-01 00:00:00' FROM s.rp_const
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 query II rowsort
 SELECT i, [1, 2, 3] FROM s.rp_const
@@ -175,7 +175,7 @@ SELECT i, [1, 2, 3] FROM s.rp_const
 query II
 EXPLAIN SELECT i, [1, 2, 3] FROM s.rp_const
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 query II rowsort
 SELECT i, {'a': 1} FROM s.rp_const
@@ -185,7 +185,7 @@ SELECT i, {'a': 1} FROM s.rp_const
 query II
 EXPLAIN SELECT i, {'a': 1} FROM s.rp_const
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 query III rowsort
 SELECT i, 255::UTINYINT, typeof(255::UTINYINT) FROM s.rp_const
@@ -195,7 +195,7 @@ SELECT i, 255::UTINYINT, typeof(255::UTINYINT) FROM s.rp_const
 query II
 EXPLAIN SELECT i, 255::UTINYINT, typeof(255::UTINYINT) FROM s.rp_const
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query II rowsort
 SELECT i, 'a\0b'::VARCHAR FROM s.rp_const
@@ -205,7 +205,7 @@ SELECT i, 'a\0b'::VARCHAR FROM s.rp_const
 query II
 EXPLAIN SELECT i, 'a\0b'::VARCHAR FROM s.rp_const
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query II rowsort
 SELECT i, length('a' || chr(0) || 'b' || i) FROM s.rp_const
@@ -215,7 +215,7 @@ SELECT i, length('a' || chr(0) || 'b' || i) FROM s.rp_const
 query II
 EXPLAIN SELECT i, length('a' || chr(0) || 'b' || i) FROM s.rp_const
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 query II rowsort
 SELECT i, TIMETZ '12:00:00+01' FROM s.rp_const
@@ -225,4 +225,4 @@ SELECT i, TIMETZ '12:00:00+01' FROM s.rp_const
 query II
 EXPLAIN SELECT i, TIMETZ '12:00:00+01' FROM s.rp_const
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*

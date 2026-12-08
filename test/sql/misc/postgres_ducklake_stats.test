@@ -23,7 +23,7 @@ SELECT postgres_ducklake_value_sql_v1(42, NULL::INTEGER), postgres_ducklake_valu
 query II
 SELECT postgres_ducklake_value_sql_v1(1.5::FLOAT, NULL::FLOAT), postgres_ducklake_value_sql_v1(42::BIGINT, NULL::FLOAT)
 ----
-CAST(1.5 AS REAL)	CAST(42.0 AS REAL)
+CAST(1.5 AS REAL)	CAST(42 AS REAL)
 
 query II
 SELECT postgres_ducklake_value_sql_v1('nan'::DOUBLE, NULL::DOUBLE), postgres_ducklake_value_sql_v1('inf'::FLOAT, NULL::FLOAT)

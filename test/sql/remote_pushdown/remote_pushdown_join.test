@@ -95,7 +95,7 @@ SELECT COUNT(*) FROM s.rp_j1, s.rp_j2 WHERE i < k
 query II
 EXPLAIN SELECT COUNT(*) FROM s.rp_j1, s.rp_j2 WHERE i < k
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query II
 SELECT a.i, b.i FROM s.rp_j1 a JOIN s.rp_j1 b ON a.i = b.g ORDER BY a.i, b.i
@@ -110,7 +110,7 @@ SELECT a.i, b.i FROM s.rp_j1 a JOIN s.rp_j1 b ON a.i = b.g ORDER BY a.i, b.i
 query II
 EXPLAIN SELECT a.i, b.i FROM s.rp_j1 a JOIN s.rp_j1 b ON a.i = b.g ORDER BY a.i, b.i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query IIIIIIII
 SELECT * FROM s.rp_j1 a JOIN s.rp_j2 b ON a.i = b.k JOIN s.rp_j1 c ON c.i = b.k - 2 ORDER BY a.i, c.i
@@ -123,7 +123,7 @@ SELECT * FROM s.rp_j1 a JOIN s.rp_j2 b ON a.i = b.k JOIN s.rp_j1 c ON c.i = b.k 
 query II
 EXPLAIN SELECT * FROM s.rp_j1 a JOIN s.rp_j2 b ON a.i = b.k JOIN s.rp_j1 c ON c.i = b.k - 2 ORDER BY a.i, c.i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 # join conditions with complex expressions
 query II
@@ -140,7 +140,7 @@ SELECT i, k FROM s.rp_j1 JOIN s.rp_j2 ON i + 2 = k OR (v IS NULL AND k = 8) ORDE
 query II
 EXPLAIN SELECT i, k FROM s.rp_j1 JOIN s.rp_j2 ON i + 2 = k OR (v IS NULL AND k = 8) ORDER BY i, k
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 # NATURAL / USING joins - an unqualified star is expanded differently by Postgres
 query IIII
@@ -154,7 +154,7 @@ SELECT rp_j1.*, w FROM s.rp_j1 JOIN (SELECT k AS i, w FROM s.rp_j2) USING (i) OR
 query II
 EXPLAIN SELECT rp_j1.*, w FROM s.rp_j1 JOIN (SELECT k AS i, w FROM s.rp_j2) USING (i) ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query II
 SELECT i, w FROM s.rp_j1 NATURAL JOIN (SELECT k AS i, w FROM s.rp_j2) ORDER BY i
@@ -167,7 +167,7 @@ SELECT i, w FROM s.rp_j1 NATURAL JOIN (SELECT k AS i, w FROM s.rp_j2) ORDER BY i
 query II
 EXPLAIN SELECT i, w FROM s.rp_j1 NATURAL JOIN (SELECT k AS i, w FROM s.rp_j2) ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query IIII
 SELECT * FROM s.rp_j1 JOIN (SELECT k AS i, w FROM s.rp_j2) USING (i) ORDER BY i
@@ -180,7 +180,7 @@ SELECT * FROM s.rp_j1 JOIN (SELECT k AS i, w FROM s.rp_j2) USING (i) ORDER BY i
 query II
 EXPLAIN SELECT * FROM s.rp_j1 JOIN (SELECT k AS i, w FROM s.rp_j2) USING (i) ORDER BY i
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 # SEMI / ANTI joins are serialized as [NOT] EXISTS
 query III
@@ -218,7 +218,7 @@ SELECT q.* FROM (SELECT i, v FROM s.rp_j1 WHERE i > 0) q SEMI JOIN s.rp_j2 ON q.
 query II
 EXPLAIN SELECT q.* FROM (SELECT i, v FROM s.rp_j1 WHERE i > 0) q SEMI JOIN s.rp_j2 ON q.i = k ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query III
 SELECT * FROM s.rp_j1 ANTI JOIN s.rp_j2 ON i = k AND v IS NOT NULL ORDER BY i
@@ -230,7 +230,7 @@ SELECT * FROM s.rp_j1 ANTI JOIN s.rp_j2 ON i = k AND v IS NOT NULL ORDER BY i
 query II
 EXPLAIN SELECT * FROM s.rp_j1 ANTI JOIN s.rp_j2 ON i = k AND v IS NOT NULL ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 # ASOF / POSITIONAL joins are DuckDB-specific
 query IIIII
@@ -247,7 +247,7 @@ NULL	NULL	NULL	8	80
 query II
 EXPLAIN SELECT * FROM s.rp_j1 POSITIONAL JOIN s.rp_j2 ORDER BY i
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 query II
 SELECT i, k FROM s.rp_j1 ASOF JOIN s.rp_j2 ON i >= k ORDER BY i
@@ -260,7 +260,7 @@ SELECT i, k FROM s.rp_j1 ASOF JOIN s.rp_j2 ON i >= k ORDER BY i
 query II
 EXPLAIN SELECT i, k FROM s.rp_j1 ASOF JOIN s.rp_j2 ON i >= k ORDER BY i
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 # lateral joins - DuckDB detects lateral references automatically
 query IIII
@@ -291,7 +291,7 @@ SELECT * FROM s.rp_j1, (SELECT SUM(w) s FROM s.rp_j2 WHERE k <= i) ORDER BY i
 query II
 EXPLAIN SELECT * FROM s.rp_j1, (SELECT SUM(w) s FROM s.rp_j2 WHERE k <= i) ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 query II
 SELECT i, x FROM s.rp_j1 LEFT JOIN LATERAL (SELECT w AS x FROM s.rp_j2 WHERE k = i) ON true ORDER BY i
@@ -306,7 +306,7 @@ SELECT i, x FROM s.rp_j1 LEFT JOIN LATERAL (SELECT w AS x FROM s.rp_j2 WHERE k =
 query II
 EXPLAIN SELECT i, x FROM s.rp_j1 LEFT JOIN LATERAL (SELECT w AS x FROM s.rp_j2 WHERE k = i) ON true ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 
 # joins with a local table are not pushed down
 statement ok
@@ -320,7 +320,7 @@ SELECT COUNT(*) FROM s.rp_j1 JOIN local_join USING (i)
 query II
 EXPLAIN SELECT COUNT(*) FROM s.rp_j1 JOIN local_join USING (i)
 ----
-physical_plan	<!REGEX>:(?s).*Postgres Query.*
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 # duplicate table names in a join are rejected by both DuckDB and Postgres
 statement error

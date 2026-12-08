@@ -7,6 +7,7 @@
 #include "duckdb/catalog/default/default_types.hpp"
 #include "duckdb/common/logical_type_info.hpp"
 #include "duckdb/common/types/decimal.hpp"
+#include "duckdb/parser/expression/case_expression.hpp"
 #include "duckdb/parser/expression/cast_expression.hpp"
 #include "duckdb/parser/expression/columnref_expression.hpp"
 #include "duckdb/parser/expression/constant_expression.hpp"
@@ -219,16 +220,15 @@ LogicalType PostgresCapabilities::ResolveType(const TypeExpression &type_expr) {
 	}
 }
 
-//! Whether a function expression is a call to the built-in function with the given name, qualified with the
-//! system catalog (as produced by ConstantExpression::FromValue)
+//! Whether a function expression is a call to the built-in function with the given name (as produced by
+//! ConstantExpression::FromValue)
 static bool PostgresIsSystemFunction(const ParsedExpression &expr, const char *name, idx_t argument_count) {
 	if (expr.GetExpressionClass() != ExpressionClass::FUNCTION) {
 		return false;
 	}
 	auto &func = expr.Cast<FunctionExpression>();
 	auto &qualified_name = func.GetQualifiedName();
-	if (qualified_name.Catalog() != Identifier::SystemCatalog() || qualified_name.Schema() != DEFAULT_SCHEMA ||
-	    qualified_name.Name() != name) {
+	if (!func.IsBuiltin() || qualified_name.Path().size() != 1 || qualified_name.Name() != name) {
 		return false;
 	}
 	return func.GetArguments().size() == argument_count && !func.Distinct() && !func.Filter() &&
@@ -976,6 +976,24 @@ bool PostgresCapabilities::Supports(RemoteCapability capability) const {
 	}
 }
 
+bool PostgresCapabilities::SupportsComparison(ExpressionType type) const {
+	switch (type) {
+	case ExpressionType::COMPARE_EQUAL:
+	case ExpressionType::COMPARE_NOTEQUAL:
+	case ExpressionType::COMPARE_DISTINCT_FROM:
+	case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
+		return true;
+	case ExpressionType::COMPARE_LESSTHAN:
+	case ExpressionType::COMPARE_GREATERTHAN:
+	case ExpressionType::COMPARE_LESSTHANOREQUALTO:
+	case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
+		// string ordering must match DuckDB's binary ordering
+		return !StringOrderingDiffers();
+	default:
+		return false;
+	}
+}
+
 bool PostgresCapabilities::SupportsPushdown(const ParsedExpression &expr) {
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::CONSTANT: {
@@ -1136,21 +1154,7 @@ bool PostgresCapabilities::SupportsPushdown(const ParsedExpression &expr) {
 	case ExpressionClass::WINDOW:
 		return SupportsWindow(expr.Cast<WindowExpression>());
 	case ExpressionClass::COMPARISON:
-		switch (expr.GetExpressionType()) {
-		case ExpressionType::COMPARE_EQUAL:
-		case ExpressionType::COMPARE_NOTEQUAL:
-		case ExpressionType::COMPARE_DISTINCT_FROM:
-		case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
-			return true;
-		case ExpressionType::COMPARE_LESSTHAN:
-		case ExpressionType::COMPARE_GREATERTHAN:
-		case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-		case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-			// string ordering must match DuckDB's binary ordering
-			return !StringOrderingDiffers();
-		default:
-			return false;
-		}
+		return SupportsComparison(expr.GetExpressionType());
 	case ExpressionClass::BETWEEN:
 		return !StringOrderingDiffers();
 	case ExpressionClass::OPERATOR:
@@ -1220,6 +1224,14 @@ bool PostgresCapabilities::SupportsPushdown(const ParsedExpression &expr) {
 		return colref.ColumnNames().size() <= 3;
 	}
 	case ExpressionClass::CASE:
+		for (auto &check : expr.Cast<CaseExpression>().SimpleChecks()) {
+			for (auto &alternative : check.when) {
+				if (!SupportsComparison(alternative.comparison_type)) {
+					return false;
+				}
+			}
+		}
+		return true;
 	case ExpressionClass::CONJUNCTION:
 		return true;
 	case ExpressionClass::DEFAULT:

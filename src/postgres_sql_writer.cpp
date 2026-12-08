@@ -2308,6 +2308,16 @@ string PostgresSQLWriter::WriteCase(const CaseExpression &case_expr) {
 		result += " WHEN " + WriteExpression(*check.when_expr);
 		result += " THEN " + WriteExpression(*check.then_expr);
 	}
+	for (auto &check : case_expr.SimpleChecks()) {
+		vector<string> alternatives;
+		for (auto &alternative : check.when) {
+			alternatives.push_back(
+			    WriteComparison(alternative.comparison_type, *case_expr.CaseOperand(), *alternative.expression));
+		}
+		result += " WHEN " +
+		          (alternatives.size() == 1 ? alternatives[0] : "(" + StringUtil::Join(alternatives, " OR ") + ")");
+		result += " THEN " + WriteExpression(*check.then_expr);
+	}
 	result += " ELSE " + WriteExpression(case_expr.Else());
 	result += " END";
 	return result;
@@ -2335,6 +2345,15 @@ static string PostgresComparisonOperator(ExpressionType type) {
 		throw InternalException("PostgresSQLWriter: unsupported comparison type - should have been blocked by "
 		                        "SupportsPushdown");
 	}
+}
+
+string PostgresSQLWriter::WriteComparison(ExpressionType type, const ParsedExpression &left,
+                                          const ParsedExpression &right) {
+	vector<reference<const ParsedExpression>> operands {left, right};
+	bool ordering = type != ExpressionType::COMPARE_EQUAL && type != ExpressionType::COMPARE_NOTEQUAL &&
+	                type != ExpressionType::COMPARE_DISTINCT_FROM && type != ExpressionType::COMPARE_NOT_DISTINCT_FROM;
+	auto written = WriteComparisonOperands(operands, ordering);
+	return "(" + written[0] + " " + PostgresComparisonOperator(type) + " " + written[1] + ")";
 }
 
 //! Write the operands of a comparison (or of IN / BETWEEN) - constants that are compared with an expression of a
@@ -2491,13 +2510,7 @@ string PostgresSQLWriter::WriteExpression(const ParsedExpression &expr) {
 		return WriteWindow(expr.Cast<WindowExpression>());
 	case ExpressionClass::COMPARISON: {
 		auto &comparison = expr.Cast<ComparisonExpression>();
-		vector<reference<const ParsedExpression>> operands {comparison.Left(), comparison.Right()};
-		bool ordering = expr.GetExpressionType() != ExpressionType::COMPARE_EQUAL &&
-		                expr.GetExpressionType() != ExpressionType::COMPARE_NOTEQUAL &&
-		                expr.GetExpressionType() != ExpressionType::COMPARE_DISTINCT_FROM &&
-		                expr.GetExpressionType() != ExpressionType::COMPARE_NOT_DISTINCT_FROM;
-		auto written = WriteComparisonOperands(operands, ordering);
-		return "(" + written[0] + " " + PostgresComparisonOperator(expr.GetExpressionType()) + " " + written[1] + ")";
+		return WriteComparison(expr.GetExpressionType(), comparison.Left(), comparison.Right());
 	}
 	case ExpressionClass::CONJUNCTION: {
 		auto &conjunction = expr.Cast<ConjunctionExpression>();

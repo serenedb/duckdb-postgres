@@ -238,10 +238,10 @@ CREATE TABLE wc7.public.staleness_gating_tbl7 AS SELECT 1 AS x
 statement ok con1
 SET GLOBAL pg_staleness_query='SELECT pg_class.oid FROM pg_class JOIN pg_namespace ON relnamespace = pg_namespace.oid WHERE pg_namespace.nspname = ${SCHEMA}'
 
-query I con1
+statement error con1
 SELECT count(*) FROM duckdb_tables() WHERE database_name = 'wc7'
 ----
-0
+<REGEX>:.*pg_staleness_query must return at least 3 columns.*
 
 statement error con1
 SELECT x FROM wc7.public.staleness_gating_tbl7

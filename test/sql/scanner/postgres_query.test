@@ -289,7 +289,7 @@ SELECT COUNT(*)
 FROM duckdb_logs_parsed('PostgresQueryLog')
 WHERE query = 'SELECT brand, model FROM cars'
 ----
-1
+2
 
 # no wrap text
 
@@ -306,7 +306,7 @@ SELECT COUNT(*)
 FROM duckdb_logs_parsed('PostgresQueryLog')
 WHERE query = 'SELECT model, brand FROM cars'
 ----
-1
+2
 
 # wrap color_t
 

@@ -627,6 +627,31 @@ static void PostgresCollectColumnRefs(const QueryNode &node, case_insensitive_se
 	}
 }
 
+bool PostgresCapabilities::IsUnnamedResult(const ParsedExpression &expr) {
+	return expr.GetAlias().empty() && expr.GetExpressionClass() != ExpressionClass::STAR &&
+	       expr.GetExpressionClass() != ExpressionClass::COLUMN_REF;
+}
+
+static bool PostgresNamesUnnamedResult(const ParsedExpression &key,
+                                       const vector<unique_ptr<ParsedExpression>> &select_list, bool selected_too) {
+	if (key.GetExpressionClass() != ExpressionClass::COLUMN_REF || key.Cast<ColumnRefExpression>().IsQualified()) {
+		return false;
+	}
+	auto &name = key.Cast<ColumnRefExpression>().GetColumnName();
+	bool names_unnamed_result = false;
+	for (auto &entry : select_list) {
+		if (PostgresCapabilities::IsUnnamedResult(*entry)) {
+			names_unnamed_result = names_unnamed_result || name == entry->GetColumnName();
+		} else if (!selected_too &&
+		           (entry->GetAlias().empty() ? entry->GetExpressionClass() == ExpressionClass::COLUMN_REF &&
+		                                            name == entry->Cast<ColumnRefExpression>().GetColumnName()
+		                                      : name == entry->GetAlias())) {
+			return false;
+		}
+	}
+	return names_unnamed_result;
+}
+
 //! Postgres can only resolve select-list aliases as bare names in GROUP BY and ORDER BY - not in the
 //! WHERE / HAVING clauses, not within other select-list expressions and not within GROUP BY / ORDER BY
 //! expressions, while DuckDB can. Both systems prefer a real table column over an alias, so an alias
@@ -635,6 +660,21 @@ static void PostgresCollectColumnRefs(const QueryNode &node, case_insensitive_se
 //! alias resolution is impossible (in a select-list item at or before the item that defines the alias).
 //! Otherwise the query is conservatively not pushed down.
 bool PostgresCapabilities::SupportsSelectAliasUsage(const SelectNode &select) {
+	for (auto &modifier : select.modifiers) {
+		if (modifier->type == ResultModifierType::ORDER_MODIFIER) {
+			for (auto &order : modifier->Cast<OrderModifier>().orders) {
+				if (PostgresNamesUnnamedResult(*order.expression, select.select_list, false)) {
+					return false;
+				}
+			}
+		} else if (modifier->type == ResultModifierType::DISTINCT_MODIFIER) {
+			for (auto &target : modifier->Cast<DistinctModifier>().distinct_on_targets) {
+				if (PostgresNamesUnnamedResult(*target, select.select_list, true)) {
+					return false;
+				}
+			}
+		}
+	}
 	// find the first select-list item that defines each alias
 	case_insensitive_map_t<idx_t> alias_definitions;
 	for (idx_t i = 0; i < select.select_list.size(); i++) {

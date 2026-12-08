@@ -122,7 +122,79 @@ WITH c AS (SELECT "select", COUNT(*) FROM s2."RP Schema"."Mixed Case" GROUP BY "
 query II
 EXPLAIN WITH c AS (SELECT "select", COUNT(*) FROM s2."RP Schema"."Mixed Case" GROUP BY "select") SELECT count FROM c ORDER BY 1
 ----
-physical_plan	<REGEX>:(?s).*Postgres Query.*
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
+
+query I
+SELECT sqrt FROM (SELECT sqrt(lower_col) FROM s2."RP Schema"."Mixed Case" WHERE lower_col = 100)
+----
+10.0
+
+query II
+EXPLAIN SELECT sqrt FROM (SELECT sqrt(lower_col) FROM s2."RP Schema"."Mixed Case" WHERE lower_col = 100)
+----
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*AS "sqrt".*
+
+# an ORDER BY name of an input column is not resolved to a result named like it
+query II
+SELECT id, lower_col::VARCHAR FROM s2."RP Schema"."Mixed Case" ORDER BY lower_col DESC
+----
+3	300
+2	200
+1	100
+
+query II
+EXPLAIN SELECT id, lower_col::VARCHAR FROM s2."RP Schema"."Mixed Case" ORDER BY lower_col DESC
+----
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
+
+# an ORDER BY name of a result is written as its position where other results share the name
+query II
+SELECT id, id::VARCHAR FROM s2."RP Schema"."Mixed Case" ORDER BY id DESC
+----
+3	3
+2	2
+1	1
+
+query II
+EXPLAIN SELECT id, id::VARCHAR FROM s2."RP Schema"."Mixed Case" ORDER BY id DESC
+----
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*ORDER BY 1 DESC NULLS LAST.*
+
+query II
+SELECT -lower_col AS lower_col, lower_col FROM s2."RP Schema"."Mixed Case" ORDER BY lower_col
+----
+-300	300
+-200	200
+-100	100
+
+query II
+EXPLAIN SELECT -lower_col AS lower_col, lower_col FROM s2."RP Schema"."Mixed Case" ORDER BY lower_col
+----
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*ORDER BY 1 ASC NULLS LAST.*
+
+query IIIIII
+SELECT *, lower_col::VARCHAR, -lower_col AS lower_col FROM s2."RP Schema"."Mixed Case" ORDER BY lower_col
+----
+3	NULL	30	300	300	-300
+2	b	20	200	200	-200
+1	a	10	100	100	-100
+
+query II
+EXPLAIN SELECT *, lower_col::VARCHAR, -lower_col AS lower_col FROM s2."RP Schema"."Mixed Case" ORDER BY lower_col
+----
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
+
+query II rowsort
+SELECT DISTINCT ON (id) id, id::VARCHAR FROM s2."RP Schema"."Mixed Case"
+----
+1	1
+2	2
+3	3
+
+query II
+EXPLAIN SELECT DISTINCT ON (id) id, id::VARCHAR FROM s2."RP Schema"."Mixed Case"
+----
+physical_plan	<!REGEX>:(?s).*POSTGRES_QUERY.*
 
 # long expression names exceed the Postgres identifier length
 query II

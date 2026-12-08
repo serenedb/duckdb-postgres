@@ -2692,7 +2692,7 @@ string PostgresSQLWriter::WriteTableRef(const TableRef &ref, bool lateral) {
 			result += "(" + WriteExpressionList(expression_list.values[row]) + ")";
 		}
 		result += ")";
-		// name the relation and its columns the way DuckDB does (Postgres names the columns column1, ...)
+		// name the relation and its columns the way DuckDB does
 		result += " AS " + WriteIdentifier(ref.alias.empty() ? Identifier("valueslist") : ref.alias) + "(";
 		auto column_count = expression_list.values[0].size();
 		for (idx_t col = 0; col < column_count; col++) {
@@ -2704,7 +2704,7 @@ string PostgresSQLWriter::WriteTableRef(const TableRef &ref, bool lateral) {
 			} else if (col < expression_list.expected_names.size()) {
 				result += WriteIdentifier(expression_list.expected_names[col]);
 			} else {
-				result += WriteIdentifier("col" + to_string(col));
+				result += WriteIdentifier("column" + to_string(col + 1));
 			}
 		}
 		return result + ")";
@@ -2853,6 +2853,35 @@ static bool PostgresTryGetOrderedColumn(const ParsedExpression &key,
 	return true;
 }
 
+static string PostgresOrderedColumnKey(const string &key, const ParsedExpression &expr,
+                                       const vector<unique_ptr<ParsedExpression>> &select_list,
+                                       const PostgresOrderedColumn &column) {
+	if (expr.GetExpressionClass() != ExpressionClass::COLUMN_REF) {
+		return key;
+	}
+	auto &name = expr.Cast<ColumnRefExpression>().GetColumnName();
+	bool named_elsewhere = false;
+	bool has_star = false;
+	for (auto &entry : select_list) {
+		if (entry.get() == column.entry.get()) {
+			continue;
+		}
+		if (entry->GetExpressionClass() == ExpressionClass::STAR) {
+			has_star = true;
+		} else if (name ==
+		           (entry->GetAlias().empty() ? entry->GetColumnName() : entry->GetAlias().GetIdentifierName())) {
+			named_elsewhere = true;
+		}
+	}
+	if (!named_elsewhere && !(has_star && column.position.IsValid())) {
+		return key;
+	}
+	if (!column.position.IsValid()) {
+		throw PostgresPushdownNotSupported("ORDER BY a name of several result columns");
+	}
+	return to_string(column.position.GetIndex());
+}
+
 //! The leftmost SELECT of a set operation, which determines the names and types of its result columns
 static optional_ptr<const SelectNode> PostgresLeftmostSelect(const QueryNode &node) {
 	switch (node.type) {
@@ -2942,7 +2971,8 @@ string PostgresSQLWriter::WriteOrderList(const vector<OrderByNode> &orders, opti
 				keys.push_back(write_column(to_string(i + 1), PostgresOrderedColumn {(*select_list)[i].get(), i + 1}));
 			}
 		} else if (select_list && PostgresTryGetOrderedColumn(expr, *select_list, column)) {
-			keys.push_back(write_column(WriteOrderingKey(expr), column));
+			keys.push_back(
+			    write_column(PostgresOrderedColumnKey(WriteOrderingKey(expr), expr, *select_list, column), column));
 		} else if (catalog.HasBinaryCollation()) {
 			keys.push_back(WriteOrderingKey(expr));
 		} else if (!node) {
@@ -3147,9 +3177,8 @@ string PostgresSQLWriter::WriteReturningList(const vector<unique_ptr<ParsedExpre
 		result += cast_results ? WriteResultCast(expr_str, i) : expr_str;
 		if (!expr.GetAlias().empty()) {
 			result += " AS " + WriteIdentifier(expr.GetAlias());
-		} else if (expr.GetExpressionClass() != ExpressionClass::STAR &&
-		           expr.GetExpressionClass() != ExpressionClass::COLUMN_REF) {
-			result += " AS " + PostgresUtils::WriteIdentifier(PostgresColumnAlias(expr.ToString(), i));
+		} else if (PostgresCapabilities::IsUnnamedResult(expr)) {
+			result += " AS " + PostgresUtils::WriteIdentifier(PostgresColumnAlias(expr.GetColumnName(), i));
 		}
 	}
 	return result;
@@ -4131,11 +4160,8 @@ string PostgresSQLWriter::WriteSelectNode(const SelectNode &node) {
 		}
 		if (!select_expr.GetAlias().empty()) {
 			result += " AS " + WriteIdentifier(select_expr.GetAlias());
-		} else if (select_expr.GetExpressionClass() != ExpressionClass::STAR &&
-		           select_expr.GetExpressionClass() != ExpressionClass::COLUMN_REF) {
-			// name the column the way DuckDB does - Postgres names e.g. CAST(x AS INTEGER) after "x", which can
-			// make references to "x" (e.g. in the ORDER BY) ambiguous, or break references to the column by name
-			result += " AS " + PostgresUtils::WriteIdentifier(PostgresColumnAlias(select_expr.ToString(), i));
+		} else if (PostgresCapabilities::IsUnnamedResult(select_expr)) {
+			result += " AS " + PostgresUtils::WriteIdentifier(PostgresColumnAlias(select_expr.GetColumnName(), i));
 		}
 	}
 	if (node.from_table && node.from_table->type != TableReferenceType::EMPTY_FROM) {

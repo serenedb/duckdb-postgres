@@ -22,10 +22,10 @@ SELECT * FROM s.rp_vals JOIN (VALUES (1, 'a'), (3, 'c')) t(x, y) ON i = x ORDER 
 query II
 EXPLAIN SELECT * FROM s.rp_vals JOIN (VALUES (1, 'a'), (3, 'c')) t(x, y) ON i = x ORDER BY i
 ----
-physical_plan	<REGEX>:(?s).*\(VALUES \(1, 'a'\), \(3, 'c'\)\) AS "valueslist"\("col0", "col1"\).*
+physical_plan	<REGEX>:(?s).*\(VALUES \(1, 'a'\), \(3, 'c'\)\) AS "valueslist"\("column1", "column2"\).*
 
 query III
-SELECT i, col0, col1 FROM s.rp_vals, (VALUES (10, 'x'), (NULL, NULL)) ORDER BY i, col0
+SELECT i, column1, column2 FROM s.rp_vals, (VALUES (10, 'x'), (NULL, NULL)) ORDER BY i, column1
 ----
 0	10	x
 0	NULL	NULL
@@ -39,7 +39,7 @@ SELECT i, col0, col1 FROM s.rp_vals, (VALUES (10, 'x'), (NULL, NULL)) ORDER BY i
 4	NULL	NULL
 
 query II
-EXPLAIN SELECT i, col0, col1 FROM s.rp_vals, (VALUES (10, 'x'), (NULL, NULL)) ORDER BY i, col0
+EXPLAIN SELECT i, column1, column2 FROM s.rp_vals, (VALUES (10, 'x'), (NULL, NULL)) ORDER BY i, column1
 ----
 physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*
 

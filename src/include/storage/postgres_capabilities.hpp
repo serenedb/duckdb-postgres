@@ -66,6 +66,7 @@ public:
 	static bool SupportsValue(const Value &value);
 	//! Get the value of a constant expression (or of a cast of a constant)
 	static bool TryGetConstantValue(const ParsedExpression &expr, Value &result);
+	static bool IsUnnamedResult(const ParsedExpression &expr);
 
 private:
 	bool SupportsFunction(const FunctionExpression &func);

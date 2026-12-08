@@ -45,6 +45,7 @@ public:
 
 	string attach_path;
 	string connection_options;
+	case_insensitive_map_t<string> attach_options;
 	AccessMode access_mode;
 	PostgresIsolationLevel isolation_level;
 	PostgresTextProtocolMode text_protocol_mode;
@@ -114,6 +115,8 @@ public:
 	//! Whether or not this is an in-memory Postgres database
 	bool InMemory() override;
 	string GetDBPath() override;
+	bool HasConflictingAttachOptions(const string &path, const AttachOptions &options) override;
+	static case_insensitive_map_t<string> GetAttachOptions(const AttachOptions &options);
 
 	bool Supports(RemoteCapability capability) const override {
 		if (!remote_pushdown_enabled) {

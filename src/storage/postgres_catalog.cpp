@@ -668,6 +668,18 @@ string PostgresCatalog::GetDBPath() {
 	return attach_path;
 }
 
+case_insensitive_map_t<string> PostgresCatalog::GetAttachOptions(const AttachOptions &options) {
+	case_insensitive_map_t<string> result;
+	for (auto &entry : options.options) {
+		result[entry.first] = entry.second.ToString();
+	}
+	return result;
+}
+
+bool PostgresCatalog::HasConflictingAttachOptions(const string &path, const AttachOptions &options) {
+	return Catalog::HasConflictingAttachOptions(path, options) || GetAttachOptions(options) != attach_options;
+}
+
 DatabaseSize PostgresCatalog::GetDatabaseSize(ClientContext &context) {
 	auto &postgres_transaction = PostgresTransaction::Get(context, *this);
 	auto result = postgres_transaction.Query(context, "SELECT pg_database_size(current_database());");

@@ -132,6 +132,7 @@ static unique_ptr<Catalog> PostgresAttach(optional_ptr<StorageExtensionInfo> sto
 	bool secret_storage_table_specified_explicitly = false;
 	string connect_display;
 	string connection_options;
+	vector<string> redacted_options;
 	for (auto &entry : attach_options.options) {
 		auto lower_name = StringUtil::Lower(entry.first);
 		if (lower_name == "secret") {
@@ -172,15 +173,23 @@ static unique_ptr<Catalog> PostgresAttach(optional_ptr<StorageExtensionInfo> sto
 			if (std::find(names.begin(), names.end(), name) == names.end()) {
 				throw BinderException("Unrecognized option for Postgres attach: %s", entry.first);
 			}
+			if (PostgresSecrets::RedactedOptionNames().contains(name)) {
+				redacted_options.push_back(entry.first);
+			}
 			connection_options += PostgresConnectionString::Option(name, entry.second.ToString());
 		}
 	}
 	SecretStorageTable secret_storage_table(std::move(secret_storage_table_name),
 	                                        secret_storage_table_specified_explicitly);
-	return make_uniq<PostgresCatalog>(context, db, std::move(attach_path), std::move(connection_options),
-	                                  attach_options.access_mode, std::move(schemas_to_load), isolation_level,
-	                                  secret_name, std::move(secret_storage_table), text_protocol_mode, remote_mode,
-	                                  std::move(connect_display));
+	auto catalog = make_uniq<PostgresCatalog>(context, db, std::move(attach_path), std::move(connection_options),
+	                                          attach_options.access_mode, std::move(schemas_to_load), isolation_level,
+	                                          secret_name, std::move(secret_storage_table), text_protocol_mode,
+	                                          remote_mode, std::move(connect_display));
+	catalog->attach_options = PostgresCatalog::GetAttachOptions(attach_options);
+	for (auto &option : redacted_options) {
+		attach_options.options.erase(option);
+	}
+	return std::move(catalog);
 }
 
 static unique_ptr<TransactionManager> PostgresCreateTransactionManager(optional_ptr<StorageExtensionInfo> storage_info,

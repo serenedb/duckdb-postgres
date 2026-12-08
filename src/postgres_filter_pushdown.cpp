@@ -91,6 +91,33 @@ const char *CtidComparisonOp(ExpressionType type) {
 	}
 }
 
+constexpr int64_t MAX_CTID_ROWID = (int64_t(0xFFFFFFFF) << 16) | 0xFFFF;
+
+bool IsCtidRowId(int64_t rowid) {
+	return rowid >= 0 && rowid <= MAX_CTID_ROWID;
+}
+
+string CtidComparison(ExpressionType type, int64_t rowid) {
+	const char *op = CtidComparisonOp(type);
+	if (!op) {
+		return string();
+	}
+	if (IsCtidRowId(rowid)) {
+		return "ctid" + string(op) + CtidLiteral(rowid);
+	}
+	switch (type) {
+	case ExpressionType::COMPARE_EQUAL:
+		return "FALSE";
+	case ExpressionType::COMPARE_NOTEQUAL:
+		return "TRUE";
+	case ExpressionType::COMPARE_LESSTHAN:
+	case ExpressionType::COMPARE_LESSTHANOREQUALTO:
+		return rowid < 0 ? "FALSE" : "TRUE";
+	default:
+		return rowid < 0 ? "TRUE" : "FALSE";
+	}
+}
+
 ExpressionType FlipCtidComparison(ExpressionType type) {
 	switch (type) {
 	case ExpressionType::COMPARE_LESSTHAN:
@@ -137,11 +164,7 @@ string RenderCtidFilter(const Expression &expr) {
 		} else {
 			return string();
 		}
-		const char *op = CtidComparisonOp(type);
-		if (!op) {
-			return string();
-		}
-		return "ctid" + string(op) + CtidLiteral(rowid);
+		return CtidComparison(type, rowid);
 	}
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::BOUND_CONJUNCTION: {
@@ -176,12 +199,15 @@ string RenderCtidFilter(const Expression &expr) {
 			if (!ConstRowId(*op.GetChildren()[i], rowid)) {
 				return string();
 			}
+			if (!IsCtidRowId(rowid)) {
+				continue;
+			}
 			if (!in_list.empty()) {
 				in_list += ", ";
 			}
 			in_list += CtidLiteral(rowid);
 		}
-		return in_list.empty() ? string() : "ctid IN (" + in_list + ")";
+		return in_list.empty() ? "FALSE" : "ctid IN (" + in_list + ")";
 	}
 	case ExpressionClass::BOUND_FUNCTION: {
 		auto &func = expr.Cast<BoundFunctionExpression>();

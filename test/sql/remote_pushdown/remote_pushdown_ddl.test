@@ -224,6 +224,40 @@ does not exist
 statement ok
 DROP TABLE IF EXISTS s.rp_ddl_altered
 
+statement ok
+CREATE TABLE s.rp_ddl_first AS SELECT 1 AS i
+
+statement ok
+CREATE TABLE s.rp_ddl_second AS SELECT 2 AS i
+
+query II
+EXPLAIN DROP TABLE s.rp_ddl_first, s.rp_ddl_second
+----
+physical_plan	<REGEX>:(?s).*Postgres Query.*DROP TABLE "public"."rp_ddl_first", "public"."rp_ddl_second".*
+
+statement error
+DROP TABLE s.rp_ddl_first, s.rp_ddl_missing
+----
+does not exist
+
+query I
+SELECT i FROM s.rp_ddl_first
+----
+1
+
+statement ok
+DROP TABLE s.rp_ddl_first, s.rp_ddl_second
+
+statement error
+SELECT * FROM s.rp_ddl_first
+----
+does not exist
+
+statement error
+SELECT * FROM s.rp_ddl_second
+----
+does not exist
+
 # CREATE / DROP SCHEMA - schemas can only be referenced in databases that are attached without a SCHEMA filter, CREATE
 # TABLE AS into another schema is pushed down
 statement ok

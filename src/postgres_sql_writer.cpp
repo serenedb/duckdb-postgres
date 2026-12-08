@@ -3865,21 +3865,30 @@ void PostgresSQLWriter::VerifyEntryExists(CatalogType type, const QualifiedName 
 }
 
 string PostgresSQLWriter::WriteDrop(const DropInfo &info, PostgresWriterResult &write_result) {
-	if (info.if_not_found != OnEntryNotFound::RETURN_NULL) {
-		VerifyEntryExists(info.type, info.GetQualifiedName());
-	}
-	PostgresCacheInvalidation invalidation;
-	invalidation.type = info.type;
-	if (info.type == CatalogType::SCHEMA_ENTRY) {
-		invalidation.name = info.GetQualifiedName().Name().GetIdentifierName();
-	} else {
-		auto entry_name = ResolveEntryName(info.GetQualifiedName());
-		invalidation.schema = entry_name.first;
-		invalidation.name = entry_name.second;
-	}
-	if (info.type != CatalogType::SEQUENCE_ENTRY) {
-		// sequences are not cached
-		write_result.invalidations.push_back(std::move(invalidation));
+	string names;
+	for (auto &object : info.objects) {
+		if (info.if_not_found != OnEntryNotFound::RETURN_NULL) {
+			VerifyEntryExists(info.type, object.name);
+		}
+		PostgresCacheInvalidation invalidation;
+		invalidation.type = info.type;
+		if (!names.empty()) {
+			names += ", ";
+		}
+		if (info.type == CatalogType::SCHEMA_ENTRY) {
+			invalidation.name = object.name.Name().GetIdentifierName();
+			names += PostgresUtils::WriteIdentifier(invalidation.name);
+		} else {
+			auto entry_name = ResolveEntryName(object.name);
+			names += PostgresUtils::WriteIdentifier(entry_name.first) + "." +
+			         PostgresUtils::WriteIdentifier(entry_name.second);
+			invalidation.schema = std::move(entry_name.first);
+			invalidation.name = std::move(entry_name.second);
+		}
+		if (info.type != CatalogType::SEQUENCE_ENTRY) {
+			// sequences are not cached
+			write_result.invalidations.push_back(std::move(invalidation));
+		}
 	}
 	string result = "DROP ";
 	switch (info.type) {
@@ -3908,11 +3917,7 @@ string PostgresSQLWriter::WriteDrop(const DropInfo &info, PostgresWriterResult &
 	if (info.if_not_found == OnEntryNotFound::RETURN_NULL) {
 		result += "IF EXISTS ";
 	}
-	if (info.type == CatalogType::SCHEMA_ENTRY) {
-		result += PostgresUtils::WriteIdentifier(info.GetQualifiedName().Name().GetIdentifierName());
-	} else {
-		result += WriteQualifiedTableName(info.GetQualifiedName());
-	}
+	result += names;
 	if (info.cascade) {
 		result += " CASCADE";
 	}

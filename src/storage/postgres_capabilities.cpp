@@ -1,5 +1,7 @@
 #include "storage/postgres_capabilities.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "postgres_utils.hpp"
 #include "duckdb.hpp"
 #include "duckdb/catalog/default/default_types.hpp"
@@ -1850,7 +1852,8 @@ bool PostgresCapabilities::SupportsPushdown(const SQLStatement &statement) {
 		case CatalogType::SEQUENCE_ENTRY:
 		case CatalogType::TYPE_ENTRY:
 			// note: schemas are not reloaded when they are removed from the cache, DROP SCHEMA is executed regularly
-			return drop_info.GetQualifiedName().Path().size() <= 2;
+			return absl::c_all_of(drop_info.objects,
+			                      [](const ObjectReference &object) { return object.name.Path().size() <= 2; });
 		default:
 			return false;
 		}

@@ -88,10 +88,15 @@ PGresult *PostgresConnection::PQExecute(optional_ptr<ClientContext> context, con
 	return res;
 }
 
+static ExceptionType QueryErrorType(PGconn *conn) {
+	return PQstatus(conn) == CONNECTION_BAD ? ExceptionType::CONNECTION : ExceptionType::INVALID;
+}
+
 unique_ptr<PostgresResult> PostgresConnection::TryQuery(optional_ptr<ClientContext> context, const string &query,
                                                         optional_ptr<string> error_message,
                                                         const PostgresParameters &params, int format,
-                                                        optional_ptr<unordered_map<string, string>> error_info) {
+                                                        optional_ptr<unordered_map<string, string>> error_info,
+                                                        optional_ptr<ExceptionType> error_type) {
 	TaskScheduler::BlockingScope blocking;
 	lock_guard<mutex> guard(connection_lock);
 	auto result = PQExecute(context, query.c_str(), params, format);
@@ -106,6 +111,9 @@ unique_ptr<PostgresResult> PostgresConnection::TryQuery(optional_ptr<ClientConte
 		if (error_info) {
 			*error_info = PostgresUtils::GetErrorInfo(result);
 		}
+		if (error_type) {
+			*error_type = QueryErrorType(GetConn());
+		}
 		PQclear(result);
 		return nullptr;
 	}
@@ -116,9 +124,10 @@ unique_ptr<PostgresResult> PostgresConnection::Query(optional_ptr<ClientContext>
                                                      const PostgresParameters &params, int format) {
 	string error_msg;
 	unordered_map<string, string> error_info;
-	auto result = TryQuery(context, query, &error_msg, params, format, &error_info);
+	auto error_type = ExceptionType::INVALID;
+	auto result = TryQuery(context, query, &error_msg, params, format, &error_info, &error_type);
 	if (!result) {
-		throw Exception(error_info, ExceptionType::INVALID, error_msg);
+		throw Exception(error_info, error_type, error_msg);
 	}
 	return result;
 }
@@ -142,7 +151,7 @@ unique_ptr<PostgresResult> PostgresConnection::QueryStmt(optional_ptr<ClientCont
 		    StringUtil::Format("Failed to execute prepared statement \"%s\": %s", stmt.GetName(), string(error));
 		auto error_info = PostgresUtils::GetErrorInfo(result);
 		PQclear(result);
-		throw Exception(error_info, ExceptionType::INVALID, error_message);
+		throw Exception(error_info, QueryErrorType(conn), error_message);
 	}
 	return make_uniq<PostgresResult>(result);
 }
@@ -159,7 +168,7 @@ vector<unique_ptr<PostgresResult>> PostgresConnection::ExecuteQueries(ClientCont
 	auto res = PQsendQuery(GetConn(), queries.c_str());
 	if (res == 0) {
 		LogQuery(context, queries, start);
-		throw std::runtime_error("Failed to execute query: " + string(PQerrorMessage(GetConn())));
+		throw Exception(QueryErrorType(GetConn()), "Failed to execute query: " + string(PQerrorMessage(GetConn())));
 	}
 	vector<unique_ptr<PostgresResult>> results;
 	string error_message;
@@ -184,7 +193,7 @@ vector<unique_ptr<PostgresResult>> PostgresConnection::ExecuteQueries(ClientCont
 	}
 	LogQuery(context, queries, start);
 	if (!error_message.empty()) {
-		throw Exception(error_info, ExceptionType::INVALID, error_message);
+		throw Exception(error_info, QueryErrorType(GetConn()), error_message);
 	}
 	return results;
 }

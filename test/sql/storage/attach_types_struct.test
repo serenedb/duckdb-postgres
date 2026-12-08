@@ -82,7 +82,30 @@ SELECT item.name, item.supplier_id, item.price, count FROM on_hand
 fuzzy dice	42	1.99	1000
 
 # numeric in composite type
+statement ok
+DROP TABLE IF EXISTS priced_items
 
+statement ok
+DROP TYPE IF EXISTS priced_item
+
+statement ok
+CREATE TYPE priced_item AS STRUCT(price DECIMAL(10, 2))
+
+statement ok
+CREATE TABLE priced_items(item priced_item)
+
+statement ok
+INSERT INTO priced_items VALUES ({'price': 1.99})
+
+query II
+SELECT typeof(item.price), item.price FROM priced_items
+----
+DECIMAL(10,2)	1.99
+
+query II
+SELECT typeof(item.price), item.price FROM on_hand
+----
+DOUBLE	1.99
 
 # we cannot use an unnamed STRUCT as a table
 statement error

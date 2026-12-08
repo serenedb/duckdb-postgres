@@ -96,7 +96,7 @@ string PostgresTypeSet::GetInitializeCompositesQuery(const vector<string> &schem
 	string base_query = R"(
 SELECT n.oid, t.typrelid AS id, t.typname as type, pg_attribute.attname, sub_type.typname,
        sub_type_ns.nspname AS sub_type_schema, sub_type.typtype AS sub_type_kind,
-       sub_elem_type.typtype AS sub_element_kind, pg_class.relkind
+       sub_elem_type.typtype AS sub_element_kind, pg_class.relkind, pg_attribute.atttypmod
 FROM pg_type t
 JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace
 JOIN pg_class ON pg_class.oid = t.typrelid
@@ -137,6 +137,7 @@ optional_ptr<CatalogEntry> PostgresTypeSet::CreateCompositeType(ClientContext &c
 		PostgresTypeData type_data;
 		type_data.type_name = result.GetString(row, 4);
 		type_data.type_schema = result.GetString(row, 5);
+		type_data.type_modifier = result.GetInt64(row, 9);
 		const auto sub_type_kind = result.GetStringRef(row, 6);
 		type_data.type_kind = sub_type_kind.GetSize() == 0 ? 0 : sub_type_kind.GetData()[0];
 		if (!result.IsNull(row, 7)) {

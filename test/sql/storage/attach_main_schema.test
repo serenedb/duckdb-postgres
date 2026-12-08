@@ -15,6 +15,32 @@ SELECT * FROM s.main.main_tbl
 42
 NULL
 
+query II
+EXPLAIN SELECT brand FROM s.cars ORDER BY brand
+----
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*FROM "public"."cars" ORDER BY.*
+
+query II
+EXPLAIN SELECT * FROM s.main.main_tbl ORDER BY 1
+----
+physical_plan	<REGEX>:(?s).*POSTGRES_QUERY.*FROM "main"."main_tbl".*
+
+statement ok
+ATTACH 'dbname=postgresscanner' AS d (TYPE POSTGRES, DEFAULT_TABLE 'cars')
+
+query I
+SELECT count(*) FROM d
+----
+4
+
+statement ok
+ATTACH 'dbname=postgresscanner' AS m (TYPE POSTGRES, DEFAULT_TABLE 'main.main_tbl')
+
+query I
+SELECT count(*) FROM m
+----
+2
+
 statement ok
 USE s
 

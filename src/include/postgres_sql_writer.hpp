@@ -43,6 +43,7 @@ class SelectNode;
 class SetOperationNode;
 class SubqueryExpression;
 class TableCatalogEntry;
+class TypeExpression;
 class WindowExpression;
 
 //! Thrown by the writer when a construct turns out not to be translatable once its types are known - the

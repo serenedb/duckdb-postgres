@@ -1,5 +1,6 @@
 #include "storage/postgres_capabilities.hpp"
 
+#include "postgres_utils.hpp"
 #include "duckdb.hpp"
 #include "duckdb/catalog/default/default_types.hpp"
 #include "duckdb/common/logical_type_info.hpp"
@@ -167,7 +168,7 @@ bool PostgresCapabilities::SupportsValue(const Value &value) {
 }
 
 bool PostgresCapabilities::IsDefaultDecimal(const LogicalType &type) {
-	return type.id() == LogicalTypeId::DECIMAL && !type.AuxInfo();
+	return type.id() == LogicalTypeId::DECIMAL && !type.HasParameters();
 }
 
 LogicalType PostgresCapabilities::ResolveType(const TypeExpression &type_expr) {

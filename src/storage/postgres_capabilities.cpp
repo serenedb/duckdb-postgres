@@ -175,9 +175,9 @@ LogicalType PostgresCapabilities::ResolveType(const TypeExpression &type_expr) {
 		// a qualified (user-defined) type
 		return LogicalType::INVALID;
 	}
-	auto type_id = DefaultTypeGenerator::GetDefaultType(type_expr.GetTypeName());
+	auto type = DefaultTypeGenerator::GetDefaultType(type_expr.GetTypeName());
 	auto &children = type_expr.GetChildren();
-	switch (type_id) {
+	switch (type.id()) {
 	case LogicalTypeId::INVALID:
 		return LogicalType::INVALID;
 	case LogicalTypeId::DECIMAL: {
@@ -212,7 +212,7 @@ LogicalType PostgresCapabilities::ResolveType(const TypeExpression &type_expr) {
 		if (!children.empty()) {
 			return LogicalType::INVALID;
 		}
-		return LogicalType(type_id);
+		return type;
 	}
 }
 

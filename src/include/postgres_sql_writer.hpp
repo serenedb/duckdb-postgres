@@ -20,7 +20,7 @@
 
 namespace duckdb {
 class BaseTableRef;
-class AlterInfo;
+struct AlterInfo;
 class ColumnDefinition;
 class CreateStatement;
 struct CreateViewInfo;
